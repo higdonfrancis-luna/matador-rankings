@@ -10,8 +10,20 @@ Clickable prototype of a Rankings product for Matador Solutions (SEO for persona
 
 ## Files
 
-- `index.html`: the whole prototype. One self-contained page, vanilla JS, simulated data, review progress in localStorage.
+- `index.html`: the whole prototype. One self-contained page, vanilla JS, simulated data, review progress and added clients in localStorage.
 - `assets/matador-logo-white.png`: Matador's white logo (from https://leads.matadorsolutions.net/assets/matador-logo-white.png).
+- `walkthrough.html`: the page to share. A narrated video of the prototype (about four minutes, voiceover, no captions) and a button to the clickable demo.
+- `media/matador-rankings-walkthrough.mp4` and `media/walkthrough-poster.jpg`: the video and its opening frame. The video was recorded from `index.html`, so it goes out of date if the screens it shows change.
+- `_headers`: asks search engines not to list the site (`X-Robots-Tag: noindex`).
+
+## Hosting
+
+- Netlify project `matador-rankings` (team LUNAPhone, site ID `5134ac08-da0d-4b2b-ab33-466a70065196`). Not linked to GitHub, no build step.
+- Share link: https://matador-rankings.netlify.app/walkthrough (the video page). The demo on its own: https://matador-rankings.netlify.app/
+- Live site: deployed Dec 4, 2026 from commit 86edf51 on the `handoff-three-changes` branch, which is not merged into `main` yet.
+- To publish a change, commit and push first, then deploy a zip of the committed site files only, so `HANDOFF.md` (internal notes) stays off the site:
+  - `git archive --format=zip -o site.zip HEAD index.html assets walkthrough.html media _headers`
+  - POST `site.zip` to `https://api.netlify.com/api/v1/sites/<site ID>/deploys` with `Content-Type: application/zip`
 
 ## Brand
 
@@ -31,6 +43,12 @@ Match leads.matadorsolutions.net and Matador AI Visibility:
 - Retry check on the failed item (Brennan Lakeside) returns #7, unchanged
 - Check deeper on the not-found item (Delgado): its check asked for 20 and the provider returned 10. Checking the top 50 finds /motorcycle-accidents/ at #19, down 3
 - Clients: firm cards, eight keywords per firm with sparklines, Organic / Map pack toggle
+- Add client (button on the Clients tab, opens `#add`), in three steps with a running summary beside them:
+  1. The firm: name, website, and the city to search from, plus Connect Search Console (simulated; it needs the website first, and changing the website disconnects it)
+  2. Keywords to track: type them one per line, upload the weekly rank sheet as a CSV (reads the keyword, device and type columns and skips duplicates), or Try a sample sheet. Each keyword has Device (Desktop and mobile, Desktop, Mobile) and Results (Organic, Map pack, Organic and map pack); weekly checks per keyword = devices x result types
+  3. Schedule: weekly, Mondays at 6:00 AM CT, first check Monday, Dec 7, 2026
+  - The summary adds up weekly checks, the simulated weekly cost (checks x 2 pages x rate per page) and the next run's new total, and lists what is still missing before Save client turns on
+  - After Save client: back on Clients with a confirmation, and the new firm's card shows "First check Dec 7" with its keywords "Waiting for first check". It joins the All Firms dropdown, Weekly review says it has no checks yet, and Run history's next run counts its checks ("includes 1 new client")
 - Run history: checks, pages, retries, simulated estimate (before the run) vs. simulated actual (after, retries and deeper checks included), the next run's estimate, editable rate per page of 10 results. The Weekly review cost tile shows this run's actual with the estimate under it. Retry check and Check deeper add their pages to this week's actual
 - Client reports: the exact text a client reads, with Copy
 - Six fictional PI firms in Chicago suburbs. Wording states observations only; the analyst writes the "why" in their own words.
