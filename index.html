@@ -25,6 +25,7 @@ button{cursor:pointer}
 .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 16px;font-weight:600;min-height:44px}
 .btn.red{background:var(--red);border-color:var(--red);color:#fff}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .lbl{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -65,7 +66,7 @@ button{cursor:pointer}
 <a href="#runs" data-t="runs">Run history</a>
 <a href="#reports" data-t="reports">Client reports<span class="new">NEW</span></a>
 </nav>
-<p class="sample">Fictional law firms and simulated rankings for demo purposes. Review progress saves in this browser only.</p>
+<p class="sample">Fictional law firms and simulated rankings for demo purposes. Review progress and added clients save in this browser only.</p>
 </div>
 
 <style>
@@ -145,10 +146,65 @@ svg text{font-family:'DM Sans',sans-serif}
 </style>
 <section id="v-clients" hidden>
 <div class="headrow"><div><h1>Clients</h1><p class="sub">Tracked keywords, markets and six weeks of ranking history for each firm.</p></div>
-<div class="seg" id="modeSeg"><button type="button" data-m="organic" class="on">Organic</button><button type="button" data-m="map">Map pack</button></div></div>
+<div class="hacts"><div class="seg" id="modeSeg"><button type="button" data-m="organic" class="on">Organic</button><button type="button" data-m="map">Map pack</button></div><a class="btn red" href="#add" id="addClient">Add client</a></div></div>
+<p class="toast" id="cFlash" role="status"></p>
 <div class="firms" id="firms"></div>
 <div class="card" style="margin-bottom:48px"><div style="padding:18px 20px 6px"><h2 style="font-size:18px;margin:0" id="firmTitle"></h2><p class="sub" id="firmSub" style="font-size:14px"></p></div>
 <div class="scroll"><table class="tbl stack" id="kwTable"></table></div></div>
+</section>
+
+<style>
+.hacts{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#cFlash{margin:-6px 0 14px}
+#cFlash:empty{display:none}
+.setup{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;margin-bottom:48px}
+.setup .form{flex:999 1 560px;padding:4px 22px 8px}
+.setup .sum{flex:1 1 300px;padding:20px;display:flex;flex-direction:column;gap:14px;position:sticky;top:12px}
+@media(max-width:940px){.setup .sum{position:static}}
+.step{padding:18px 0;border-bottom:1px solid var(--line)}
+.step:last-child{border-bottom:0}
+.step h2{font-size:18px;margin:0}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin-top:14px}
+.field label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+.field input,.kwt select{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:16px;min-height:44px;background:#fff}
+.kwt select{min-height:40px;padding:7px 10px;font-size:15px}
+.kwt{margin-top:6px}
+.hint{font-size:13px;color:var(--ink3);margin:6px 0 0}
+.gsc{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:16px}
+.ok{color:var(--green);font-weight:600}
+.kwin{display:grid;gap:10px;margin-top:14px}
+.kwrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.upl{position:relative;cursor:pointer}
+.upl input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.upl:focus-within{outline:2px solid var(--red);outline-offset:2px}
+.linkbtn{background:none;border:0;color:var(--red);font-weight:600;text-decoration:underline;padding:10px 4px;min-height:44px}
+.sum .big{font-size:34px;font-weight:700;line-height:1.15;margin-top:6px}
+</style>
+<section id="v-add" hidden>
+<div class="headrow"><div><h1>Add a client</h1><p class="sub">Set up the firm and the keywords to track. Checks start with the next weekly run.</p></div>
+<a class="btn" href="#clients">Cancel</a></div>
+<div class="setup">
+<div class="form card">
+<div class="step"><h2>1. The firm</h2>
+<div class="fields">
+<div class="field"><label for="nfName">Firm name</label><input id="nfName" autocomplete="off" placeholder="e.g. Avery &amp; Lund Injury Law"></div>
+<div class="field"><label for="nfSite">Website</label><input id="nfSite" inputmode="url" autocomplete="off" placeholder="e.g. averylundlaw.com"></div>
+<div class="field"><label for="nfCity">City to search from</label><input id="nfCity" autocomplete="off" placeholder="e.g. Joliet, IL"><p class="hint">Checks search as if from this city. Injury results are local, so this matters.</p></div>
+</div>
+<div class="gsc" id="gscRow"></div>
+</div>
+<div class="step"><h2>2. Keywords to track</h2>
+<div class="kwin"><label class="lbl" for="nfKws">Type or paste keywords, one per line</label>
+<textarea id="nfKws" placeholder="car accident lawyer&#10;personal injury attorney"></textarea>
+<div class="kwrow"><button class="btn" type="button" id="nfAdd">Add keywords</button><span class="mut">or</span><label class="btn upl">Upload the weekly rank sheet (CSV)<input type="file" id="nfFile" accept=".csv,text/csv"></label><button class="linkbtn" type="button" id="nfSample">Try a sample sheet</button></div>
+<div class="toast" id="nfMsg" role="status"></div></div>
+<p class="mut" id="nfNone">No keywords yet. Type some above or upload a rank sheet.</p>
+<div class="scroll"><table class="tbl stack kwt" id="nfTable"></table></div>
+</div>
+<div class="step"><h2>3. Schedule</h2><p class="mut" style="margin:6px 0 0">Weekly, Mondays at 6:00 AM CT, with your other clients. First check: Monday, Dec 7, 2026.</p></div>
+</div>
+<aside class="sum card" id="nfSum"></aside>
+</div>
 </section>
 
 <section id="v-runs" hidden>
@@ -199,10 +255,11 @@ const RUNS=[['Nov 30, 2026',384,6,2,'1 failed · 1 returned 10 of 20'],['Nov 23,
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const firmOf=id=>FIRMS.find(f=>f.id===id);
-const ini=n=>n.split(/\s+/).filter(w=>/^[A-Z]/.test(w)).slice(0,2).map(w=>w[0]).join('');
-let S={tab:'review',filter:'all',sel:'i1',firm:'hw',mode:'organic',firmFilter:'all',repFirm:null,notes:{},reviewed:{},report:{},retried:{},deeper:{},rate:0.001};
-try{const v=JSON.parse(localStorage.getItem('matadorRank')||'null');if(v)S=Object.assign(S,{notes:v.notes||{},reviewed:v.reviewed||{},report:v.report||{},retried:v.retried||{},deeper:v.deeper||{},rate:v.rate??0.001})}catch(e){}
-const save=()=>{try{localStorage.setItem('matadorRank',JSON.stringify({notes:S.notes,reviewed:S.reviewed,report:S.report,retried:S.retried,deeper:S.deeper,rate:S.rate}))}catch(e){}};
+const ini=n=>n.split(/\s+/).filter(w=>/^[A-Z]/.test(w)).slice(0,2).map(w=>w[0]).join('')||n.trim().charAt(0).toUpperCase();
+let S={tab:'review',filter:'all',sel:'i1',firm:'hw',mode:'organic',firmFilter:'all',repFirm:null,notes:{},reviewed:{},report:{},retried:{},deeper:{},rate:0.001,added:[],draft:null,flash:''};
+try{const v=JSON.parse(localStorage.getItem('matadorRank')||'null');if(v)S=Object.assign(S,{notes:v.notes||{},reviewed:v.reviewed||{},report:v.report||{},retried:v.retried||{},deeper:v.deeper||{},rate:v.rate??0.001,added:Array.isArray(v.added)?v.added:[]})}catch(e){}
+S.added.forEach(f=>FIRMS.push(f));
+const save=()=>{try{localStorage.setItem('matadorRank',JSON.stringify({notes:S.notes,reviewed:S.reviewed,report:S.report,retried:S.retried,deeper:S.deeper,rate:S.rate,added:S.added}))}catch(e){}};
 
 const cur=it=>{const r=S.retried[it.id]&&it.retry||S.deeper[it.id]&&it.deeper;return r?Object.assign({},it,r,{hist:it.hist.slice(0,5).concat([r.now])}):it};
 const groupOf=it=>{const c=cur(it);if(c.state!=='found')return 'issue';return c.now>c.last?'drop':c.now<c.last?'gain':'flat'};
@@ -236,6 +293,20 @@ return '<div class="serp">'+rows.map(r=>'<div class="'+(r.me?'me':'')+'"><span>#
 const scoped=()=>ITEMS.filter(it=>S.firmFilter==='all'||it.firm===S.firmFilter);
 const runPages=(r,ix)=>{const planned=r[1]*2;return {planned,pages:planned+r[2]+(ix?0:ITEMS.filter(i=>S.retried[i.id]&&i.retry||S.deeper[i.id]&&i.deeper).reduce((n,i)=>n+cur(i).serpDepth/10,0))}};
 const usd=pages=>'$'+(pages*S.rate).toFixed(3);
+const PAL=['#8E3B46','#3E5C76','#5B6C5D','#7A5C3E','#4F4A7A','#2F6F73'];
+const DEV=[['Both','Desktop and mobile'],['Desktop','Desktop'],['Mobile','Mobile']],TYP=[['Organic','Organic'],['Map pack','Map pack'],['Both','Organic and map pack']];
+const label=(list,v)=>(list.find(o=>o[0]===v)||list[0])[1];
+const opts=(list,v)=>list.map(o=>'<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>').join('');
+const checksOf=k=>(k.device==='Both'?2:1)*(k.type==='Both'?2:1);
+const addedChecks=()=>FIRMS.filter(f=>f.added).reduce((n,f)=>n+f.kws.reduce((m,k)=>m+checksOf(k),0),0);
+const domainOf=s=>{const d=String(s).trim().toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').replace(/[\/?#].*$/,'');return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)?d:''};
+const listJoin=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a.join('');
+const newDraft=()=>({name:'',site:'',city:'',gsc:false,kws:[],msg:''});
+const SAMPLE='Keyword,Device,Type,Target URL,Last position\ntruck accident lawyer,Desktop,Organic,/truck-accidents/,12\nslip and fall lawyer,Mobile,Organic,/slip-and-fall/,9\npersonal injury lawyer near me,Mobile,Map pack,Google Business Profile,4\nmotorcycle accident attorney,Desktop,Organic,/motorcycle-accidents/,15\nwrongful death lawyer,Desktop,Organic,/wrongful-death/,7\ndog bite lawyer,Mobile,Organic,/dog-bites/,11';
+function parseCSV(t){t=t.replace(/^﻿/,'');const rows=[];let row=[],f='',q=false;
+for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}
+row.push(f);rows.push(row);return rows.filter(r=>r.some(c=>c.trim()))}
 function renderTiles(){const its=scoped(),issues=its.filter(i=>groupOf(i)==='issue').length,open=its.filter(i=>!S.reviewed[i.id]).length,run=runPages(RUNS[0],0);
 document.getElementById('tiles').innerHTML=[
 ['Checks this run','384','48 keywords × 8 markets and devices'],
@@ -246,7 +317,7 @@ document.getElementById('tiles').innerHTML=[
 function renderQueue(){const its=scoped().filter(it=>S.filter==='all'||groupOf(it)===S.filter);
 document.getElementById('qCount').textContent=scoped().filter(i=>!S.reviewed[i.id]).length;
 document.getElementById('seg').innerHTML=[['all','All items'],['drop','Drops'],['gain','Gains'],['issue','Check issues']].map(([k,l])=>'<button type="button" data-f="'+k+'" class="'+(S.filter===k?'on':'')+'">'+l+'</button>').join('');
-if(!its.length){document.getElementById('queue').innerHTML='<div class="empty">Nothing in this view. Nice.</div>';return}
+if(!its.length){S.sel=null;const nf=firmOf(S.firmFilter);document.getElementById('queue').innerHTML='<div class="empty">'+(nf&&nf.added?'No checks yet for '+esc(nf.name)+'. The first check runs Monday, Dec 7 at 6:00 AM CT.':'Nothing in this view. Nice.')+'</div>';return}
 if(!its.some(i=>i.id===S.sel))S.sel=its[0].id;
 document.getElementById('queue').innerHTML=its.map(it=>{const f=firmOf(it.firm),c=cur(it);return '<button type="button" class="item'+(it.id===S.sel?' on':'')+(S.reviewed[it.id]?' done':'')+'" data-i="'+it.id+'"><span class="av" style="background:'+f.color+'">'+ini(f.name)+'</span><span><div class="kw">'+esc(c.kw)+'</div><div class="mut">'+esc(f.name)+(S.reviewed[it.id]?' · Reviewed':'')+'</div></span><span class="mk"><div>'+esc(f.city)+'</div><div class="mut">'+c.device+' · '+c.type+'</div></span><span class="pos">'+posLine(it)+'</span><span>'+badge(it)+'</span></button>'}).join('')}
 
@@ -264,8 +335,11 @@ ev.innerHTML='<div><div class="lbl">Evidence</div><h2 style="margin-top:4px">'+e
 '<div class="acts"><button class="btn" type="button" id="markRev">'+(S.reviewed[it.id]?'Reviewed':'Mark reviewed')+'</button>'+
 (c.state==='failed'?'<button class="btn red" type="button" id="retry">Retry check</button>':c.state==='notfound'?'<button class="btn red" type="button" id="deeper">Check deeper</button>':'<button class="btn red" type="button" id="addRep">'+(S.report[it.id]?'In client report':'Add to client report')+'</button>')+'</div><div class="toast" id="toast"></div>'}
 
-function renderClients(){document.getElementById('firms').innerHTML=FIRMS.map(f=>{const n=ITEMS.filter(i=>i.firm===f.id&&!S.reviewed[i.id]).length;return '<button type="button" class="firm'+(S.firm===f.id?' on':'')+'" data-firm="'+f.id+'"><span class="av" style="background:'+f.color+'">'+ini(f.name)+'</span><span style="flex:1"><div style="font-weight:700">'+esc(f.name)+'</div><div class="mut">'+esc(f.city)+' · 8 keywords</div></span>'+(n?'<span class="badge b-down">'+n+' to review</span>':'<span class="badge b-flat">All clear</span>')+'</button>'}).join('');
-const f=firmOf(S.firm);document.getElementById('firmTitle').textContent=f.name;document.getElementById('firmSub').textContent=f.city+' · '+(S.mode==='organic'?'Organic results, checked to top 20':'Local map pack results');
+function renderClients(){document.getElementById('firms').innerHTML=FIRMS.map(f=>{const n=ITEMS.filter(i=>i.firm===f.id&&!S.reviewed[i.id]).length;return '<button type="button" class="firm'+(S.firm===f.id?' on':'')+'" data-firm="'+f.id+'"><span class="av" style="background:'+f.color+'">'+ini(f.name)+'</span><span style="flex:1"><div style="font-weight:700">'+esc(f.name)+'</div><div class="mut">'+esc(f.city)+' · '+(f.added?f.kws.length+' keyword'+(f.kws.length===1?'':'s'):'8 keywords')+'</div></span>'+(f.added?'<span class="badge b-flat">First check Dec 7</span>':n?'<span class="badge b-down">'+n+' to review</span>':'<span class="badge b-flat">All clear</span>')+'</button>'}).join('');
+document.getElementById('cFlash').textContent=S.flash;S.flash='';
+const f=firmOf(S.firm);document.getElementById('firmTitle').textContent=f.name;document.getElementById('firmSub').textContent=(f.added?f.site+' · ':'')+f.city+' · '+(S.mode==='organic'?'Organic results, checked to top 20':'Local map pack results')+(f.added?' · first check Monday, Dec 7'+(f.gsc?' · Search Console connected':''):'');
+if(f.added){const list=f.kws.filter(k=>S.mode==='map'?k.type!=='Organic':k.type!=='Map pack');
+document.getElementById('kwTable').innerHTML=list.length?'<thead><tr><th>Keyword</th><th>Device</th><th>Results</th><th>Status</th></tr></thead><tbody>'+list.map(k=>'<tr><td data-l="Keyword" style="font-weight:600">'+esc(k.k)+'</td><td data-l="Device">'+label(DEV,k.device)+'</td><td data-l="Results">'+label(TYP,k.type)+'</td><td data-l="Status"><span class="badge b-flat">Waiting for first check</span></td></tr>').join('')+'</tbody>':'<tbody><tr><td class="mut" style="padding-inline-start:14px">No '+(S.mode==='map'?'map pack':'organic')+' keywords for this client yet.</td></tr></tbody>';return}
 let seed=f.id.charCodeAt(0)*7+f.id.charCodeAt(1);const rnd=()=>{seed=(seed*9301+49297)%233280;return seed/233280};
 const rows=KWS.map((k,ix)=>{const item=ITEMS.find(i=>i.firm===f.id&&i.kw===k&&(S.mode==='map')===(i.type==='Map pack'));
 if(item){const c=cur(item);return {k,d:c.device,h:c.hist,item}}
@@ -274,9 +348,9 @@ document.getElementById('kwTable').innerHTML='<thead><tr><th>Keyword</th><th>Dev
 return '<tr><td style="font-weight:600">'+esc(r.k)+'</td><td>'+r.d+'</td><td style="width:150px">'+spark(r.h)+'</td><td class="r">#'+l+'</td><td class="r">'+(n==null?'Unknown':'#'+n)+'</td><td class="r">'+ch+'</td></tr>'}).join('')+'</tbody>'}
 function spark(h){const W=120,H=28,vals=h.filter(v=>v!=null),mx=Math.max(...vals,5),mn=Math.min(...vals,1);let d='';h.forEach((v,i)=>{if(v==null)return;const x=4+i*(W-8)/5,y=4+(v-mn)*(H-8)/Math.max(1,mx-mn);d+=(d?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)});return '<svg viewBox="0 0 '+W+' '+H+'" width="120" height="28" aria-hidden="true"><path d="'+d+'" fill="none" stroke="#C62828" stroke-width="1.8"/></svg>'}
 
-function renderRuns(){const next=RUNS[0][1]*2,manual=ITEMS.filter(i=>S.retried[i.id]&&i.retry).length;
+function renderRuns(){const nNew=FIRMS.filter(f=>f.added).length,checks=RUNS[0][1]+addedChecks(),next=checks*2,manual=ITEMS.filter(i=>S.retried[i.id]&&i.retry).length;
 document.getElementById('runTable').innerHTML='<thead><tr><th>Run</th><th class="r">Checks</th><th class="r">Pages</th><th class="r">Retries</th><th class="r">Simulated estimate</th><th class="r">Simulated actual</th><th>Status</th></tr></thead><tbody>'+
-'<tr><td data-l="Run"><div style="font-weight:600">Dec 7, 2026</div><div class="mut">Next weekly check · 6:00 AM CT</div></td><td class="r" data-l="Checks">'+RUNS[0][1]+'</td><td class="r" data-l="Pages">'+next+' planned</td><td class="r" data-l="Retries"></td><td class="r" data-l="Simulated estimate">'+usd(next)+'</td><td class="r mut" data-l="Simulated actual">After the run</td><td data-l="Status"><span class="badge b-flat">Scheduled</span></td></tr>'+
+'<tr><td data-l="Run"><div style="font-weight:600">Dec 7, 2026</div><div class="mut">Next weekly check · 6:00 AM CT'+(nNew?' · includes '+nNew+' new client'+(nNew>1?'s':''):'')+'</div></td><td class="r" data-l="Checks">'+checks+'</td><td class="r" data-l="Pages">'+next+' planned</td><td class="r" data-l="Retries"></td><td class="r" data-l="Simulated estimate">'+usd(next)+'</td><td class="r mut" data-l="Simulated actual">After the run</td><td data-l="Status"><span class="badge b-flat">Scheduled</span></td></tr>'+
 RUNS.map((r,ix)=>{const p=runPages(r,ix),ok=r[4]==='Complete';return '<tr><td data-l="Run"><div style="font-weight:600">'+r[0]+'</div><div class="mut">Weekly check · 6:00 AM CT</div></td><td class="r" data-l="Checks">'+r[1]+'</td><td class="r" data-l="Pages">'+p.pages+'</td><td class="r" data-l="Retries">'+(r[2]+(ix?0:manual))+'</td><td class="r" data-l="Simulated estimate">'+usd(p.planned)+'</td><td class="r" data-l="Simulated actual">'+usd(p.pages)+'</td><td data-l="Status"><span class="badge '+(ok?'b-up':'b-warn')+'">'+r[4]+'</span></td></tr>'}).join('')+'</tbody>'}
 
 function repEntries(fid){return ITEMS.filter(i=>i.firm===fid&&S.report[i.id])}
@@ -290,12 +364,40 @@ document.getElementById('repBody').innerHTML='<article class="card rep"><div cla
 repEntries(f.id).map(it=>{const c=cur(it);return '<div class="ent"><h3>'+esc(c.kw)+' '+badge(it)+'</h3><div class="mut">'+esc(f.city)+' · '+c.device+' · '+c.type+'</div><p class="obs">'+esc(observed(it))+'</p>'+(S.notes[it.id]?'<p class="note">'+esc(S.notes[it.id])+'</p>':'<p class="note mut">No analyst note yet.</p>')+'</div>'}).join('')+'</article>'}
 function repText(){const f=firmOf(S.repFirm);return 'Weekly rankings update: '+f.name+'\nWeek of November 30, 2026\n\n'+repEntries(f.id).map(it=>{const c=cur(it);return c.kw+' ('+f.city+', '+c.device+', '+c.type+')\n'+observed(it)+(S.notes[it.id]?'\n'+S.notes[it.id]:'')}).join('\n\n')}
 
-function render(){document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.t===S.tab));
-['review','clients','runs','reports'].forEach(t=>document.getElementById('v-'+t).hidden=t!==S.tab);
-if(S.tab==='review'){renderTiles();renderQueue();renderEv()}else if(S.tab==='clients')renderClients();else if(S.tab==='runs'){document.getElementById('rate').value=S.rate;renderRuns()}else renderReports()}
-const route=()=>{const h=location.hash.slice(1);S.tab=['review','clients','runs','reports'].includes(h)?h:'review';render()};
+const setMsg=()=>{document.getElementById('nfMsg').textContent=S.draft.msg};
+function renderAdd(){if(!S.draft)S.draft=newDraft();const d=S.draft;
+document.getElementById('nfName').value=d.name;document.getElementById('nfSite').value=d.site;document.getElementById('nfCity').value=d.city;
+setMsg();renderGsc();renderKwTable();renderSum()}
+function renderGsc(){const d=S.draft;document.getElementById('gscRow').innerHTML=d.gsc?'<span class="ok">Search Console connected</span><span class="mut">sc-domain:'+esc(domainOf(d.site))+' · simulated</span>':'<button class="btn" type="button" id="gscBtn">Connect Search Console</button><span class="mut" id="gscNote">Free trend data from Google. Simulated in this mock-up.</span>'}
+function renderKwTable(){const d=S.draft,t=document.getElementById('nfTable');document.getElementById('nfNone').hidden=d.kws.length>0;t.hidden=!d.kws.length;
+t.innerHTML=d.kws.length?'<thead><tr><th>Keyword</th><th>Device</th><th>Results</th><th class="r">Checks a week</th><th></th></tr></thead><tbody>'+d.kws.map((k,i)=>'<tr><td data-l="Keyword" style="font-weight:600">'+esc(k.k)+'</td><td data-l="Device"><select data-kd="'+i+'" aria-label="Device for '+esc(k.k)+'">'+opts(DEV,k.device)+'</select></td><td data-l="Results"><select data-kt="'+i+'" aria-label="Results for '+esc(k.k)+'">'+opts(TYP,k.type)+'</select></td><td class="r ck" data-l="Checks a week">'+checksOf(k)+'</td><td class="r" data-l=""><button class="btn" type="button" data-rm="'+i+'" aria-label="Remove '+esc(k.k)+'">Remove</button></td></tr>').join('')+'</tbody>':''}
+function renderSum(){const d=S.draft,n=d.kws.reduce((m,k)=>m+checksOf(k),0),base=RUNS[0][1]+addedChecks(),miss=[];
+if(!d.name.trim())miss.push('firm name');if(!domainOf(d.site))miss.push('website');if(!d.city.trim())miss.push('city');if(!d.kws.length)miss.push('at least one keyword');
+document.getElementById('nfSum').innerHTML='<div><div class="lbl">Weekly checks</div><div class="big">'+n+'</div><div class="mut">'+d.kws.length+' keyword'+(d.kws.length===1?'':'s')+', each checked on its devices and result types</div></div>'+
+'<div class="box"><div class="lbl">Estimated cost per week · simulated</div><div class="v">'+usd(n*2)+'</div><div class="mut" style="font-size:13px;margin-top:2px">Each check asks for the top 20, two pages of 10, at $'+S.rate.toFixed(4)+' a page. Change the rate in Run history.</div></div>'+
+'<div class="box"><div class="lbl">Next weekly run</div><div class="v">'+base+' → '+(base+n)+' checks</div><div class="mut" style="font-size:13px;margin-top:2px">Monday, Dec 7 · 6:00 AM CT</div></div>'+
+'<button class="btn red" type="button" id="nfSave"'+(miss.length?' disabled':'')+'>Save client</button>'+(miss.length?'<p class="hint" style="margin:0">Still needed: '+listJoin(miss)+'.</p>':'')}
+function addKws(list,src,used){const have=new Set(S.draft.kws.map(k=>k.k.toLowerCase()));let n=0,skip=0;
+list.forEach(r=>{const k=r.k.trim().replace(/\s+/g,' ');if(!k)return;if(have.has(k.toLowerCase())){skip++;return}have.add(k.toLowerCase());S.draft.kws.push({k,device:r.device||'Both',type:r.type||'Organic'});n++});
+S.draft.msg=(n?'Added '+n+' keyword'+(n===1?'':'s'):'No new keywords')+(src?' from '+src:'')+'.'+(n&&used&&used.length?' Read the '+listJoin(used)+' column'+(used.length>1?'s':'')+'.':'')+(skip?' Skipped '+skip+' already on the list.':'');
+setMsg();renderKwTable();renderSum()}
+function fromCSV(text,name){const rows=parseCSV(text);if(!rows.length){S.draft.msg='Could not find any keywords in '+name+'.';setMsg();return}
+const h=rows[0].map(c=>c.trim().toLowerCase()),ki=h.findIndex(c=>/^(keywords?|search terms?|query|queries|term)$/.test(c)),head=ki>=0,
+di=head?h.findIndex(c=>/device/.test(c)):-1,ti=head?h.findIndex(c=>/^(type|result type|results?|serp type|search type)$/.test(c)):-1,
+dev=v=>/mob/i.test(v)?'Mobile':/desk/i.test(v)?'Desktop':'Both',typ=v=>/map|local|pack/i.test(v)?'Map pack':/both/i.test(v)?'Both':'Organic';
+addKws((head?rows.slice(1):rows).map(r=>({k:r[head?ki:0]||'',device:di>=0?dev(r[di]||''):'Both',type:ti>=0?typ(r[ti]||''):'Organic'})),name,[ki,di,ti].filter(i=>i>=0).map(i=>rows[0][i].trim()))}
+function saveClient(){const d=S.draft,site=domainOf(d.site);if(!d.name.trim()||!site||!d.city.trim()||!d.kws.length)return;
+const f={id:'n'+Date.now().toString(36),name:d.name.trim(),site,city:d.city.trim(),color:PAL[S.added.length%PAL.length],gsc:d.gsc,kws:d.kws,added:true};
+S.added.push(f);FIRMS.push(f);S.firm=f.id;S.flash='Saved. '+f.name+' is set up, and the first check runs Monday, Dec 7 at 6:00 AM CT.';S.draft=newDraft();save();fillPick();window.scrollTo(0,0);location.hash='#clients'}
 
-const fp=document.getElementById('firmPick');fp.innerHTML='<option value="all">All Firms ('+FIRMS.length+')</option>'+FIRMS.map(f=>'<option value="'+f.id+'">'+esc(f.name)+'</option>').join('');
+function render(){document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.t===(S.tab==='add'?'clients':S.tab)));
+['review','clients','runs','reports','add'].forEach(t=>document.getElementById('v-'+t).hidden=t!==S.tab);
+if(S.tab==='review'){renderTiles();renderQueue();renderEv()}else if(S.tab==='clients')renderClients();else if(S.tab==='runs'){document.getElementById('rate').value=S.rate;renderRuns()}else if(S.tab==='add')renderAdd();else renderReports()}
+const route=()=>{const h=location.hash.slice(1);S.tab=['review','clients','runs','reports','add'].includes(h)?h:'review';render()};
+
+const fp=document.getElementById('firmPick');
+function fillPick(){fp.innerHTML='<option value="all">All Firms ('+FIRMS.length+')</option>'+FIRMS.map(f=>'<option value="'+f.id+'">'+esc(f.name)+'</option>').join('');fp.value=S.firmFilter}
+fillPick();
 fp.addEventListener('change',()=>{S.firmFilter=fp.value;if(fp.value!=='all')S.firm=fp.value;render()});
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
 if(t.dataset.f){S.filter=t.dataset.f;renderQueue();renderEv()}
@@ -308,8 +410,17 @@ else if(t.id==='deeper'){const id=S.sel;t.disabled=true;t.textContent='Checking 
 else if(t.id==='markRev'){S.reviewed[S.sel]=!S.reviewed[S.sel];save();render()}
 else if(t.id==='addRep'){S.report[S.sel]=true;S.reviewed[S.sel]=true;save();render();const ts=document.getElementById('toast');if(ts)ts.textContent='Added. See it under Client reports.'}
 else if(t.id==='runNow'){t.textContent='Checks are already current';setTimeout(()=>{t.textContent='Run checks now'},1600)}
-else if(t.id==='copyRep'){navigator.clipboard.writeText(repText()).then(()=>{t.textContent='Copied'},()=>{t.textContent='Copy blocked here'}).finally(()=>setTimeout(()=>{t.textContent='Copy report text'},1600))}});
-document.addEventListener('input',e=>{if(e.target.id==='note'){S.notes[S.sel]=e.target.value;save()}else if(e.target.id==='rate'){const v=parseFloat(e.target.value);if(!isNaN(v)&&v>=0){S.rate=v;save();renderRuns()}}});
+else if(t.id==='copyRep'){navigator.clipboard.writeText(repText()).then(()=>{t.textContent='Copied'},()=>{t.textContent='Copy blocked here'}).finally(()=>setTimeout(()=>{t.textContent='Copy report text'},1600))}
+else if(t.id==='gscBtn'){if(!domainOf(S.draft.site)){document.getElementById('gscNote').textContent='Enter the website first, then connect.';return}t.disabled=true;t.textContent='Connecting…';setTimeout(()=>{S.draft.gsc=true;if(S.tab==='add')renderGsc()},700)}
+else if(t.id==='nfAdd'){const ta=document.getElementById('nfKws'),lines=ta.value.split(/\n/).filter(l=>l.trim());if(!lines.length){S.draft.msg='Type at least one keyword first.';setMsg();return}addKws(lines.map(k=>({k})),'',null);ta.value=''}
+else if(t.id==='nfSample')fromCSV(SAMPLE,'sample-rank-sheet.csv');
+else if(t.dataset.rm){S.draft.kws.splice(+t.dataset.rm,1);S.draft.msg='';setMsg();renderKwTable();renderSum()}
+else if(t.id==='nfSave')saveClient()});
+document.addEventListener('input',e=>{if(e.target.id==='note'){S.notes[S.sel]=e.target.value;save()}else if(e.target.id==='rate'){const v=parseFloat(e.target.value);if(!isNaN(v)&&v>=0){S.rate=v;save();renderRuns()}}
+else if(['nfName','nfSite','nfCity'].includes(e.target.id)){S.draft[{nfName:'name',nfSite:'site',nfCity:'city'}[e.target.id]]=e.target.value;if(e.target.id==='nfSite'&&S.draft.gsc){S.draft.gsc=false;renderGsc()}renderSum()}});
+document.addEventListener('change',e=>{const t=e.target;
+if(t.dataset.kd||t.dataset.kt){const k=S.draft.kws[+(t.dataset.kd||t.dataset.kt)];if(t.dataset.kd)k.device=t.value;else k.type=t.value;t.closest('tr').querySelector('.ck').textContent=checksOf(k);renderSum()}
+else if(t.id==='nfFile'&&t.files[0]){const file=t.files[0];t.value='';file.text().then(x=>fromCSV(x,file.name),()=>{S.draft.msg='Could not read that file.';setMsg()})}});
 window.addEventListener('hashchange',route);route();
 }
 </script>
