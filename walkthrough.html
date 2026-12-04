@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matador Rankings: walkthrough</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--red:#C62828;--bg:#F5F5F4;--card:#fff;--line:#E5E5E5;--ink:#111;--ink2:#555}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'DM Sans',system-ui,sans-serif}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.wrap{max-width:1060px;margin:0 auto;padding:0 max(3vw,16px)}
+.top{background:#151210;color:#fff}
+.top .wrap{display:flex;align-items:center;gap:18px;min-height:68px;padding-block:10px}
+.top img{height:36px;width:auto;display:block}
+.top .prod{border-left:1px solid #3a3330;padding-left:18px;font-weight:600;letter-spacing:.1em;font-size:14px}
+main{padding-block:32px 56px}
+h1{font-size:clamp(24px,3vw,32px);line-height:1.2;margin:0 0 6px}
+.sub{color:var(--ink2);margin:0 0 22px;max-width:680px}
+.player{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+video{display:block;width:100%;height:auto;aspect-ratio:16/10;border-radius:8px;background:#151210}
+.next{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;margin-top:22px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:10px 18px;border-radius:8px;background:var(--red);color:#fff;font-weight:600;text-decoration:none}
+.next p{margin:0;color:var(--ink2);max-width:520px}
+.dl{margin:14px 0 0;font-size:14px;color:var(--ink2)}
+.dl a{color:var(--ink2)}
+</style>
+</head>
+<body>
+<header class="top">
+<div class="wrap">
+<img src="assets/matador-logo-white.png" alt="Matador Solutions">
+<div class="prod">RANKINGS</div>
+</div>
+</header>
+<main class="wrap">
+<h1>A narrated walkthrough</h1>
+<p class="sub">About four minutes, with sound. It follows one weekly review in the clickable mock-up, then adds a new client. The law firms and numbers are made up.</p>
+<div class="player">
+<video controls playsinline preload="metadata" width="1280" height="800" poster="media/walkthrough-poster.jpg">
+<source src="media/matador-rankings-walkthrough.mp4" type="video/mp4">
+Your browser cannot play this video. <a href="media/matador-rankings-walkthrough.mp4">Download it here</a>.
+</video>
+</div>
+<p class="dl">Trouble playing it? <a href="media/matador-rankings-walkthrough.mp4" download>Download the video</a> and open it in your usual video player.</p>
+<div class="next">
+<a class="btn" href="./">Try the clickable demo</a>
+<p>Click around it yourself. Nothing connects to real accounts, and anything you change stays in your own browser.</p>
+</div>
+</main>
+</body>
+</html>
