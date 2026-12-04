@@ -1,0 +1,118 @@
+[
+ {
+  "id": "title",
+  "text": "Here's a quick tour of the rankings mock-up. The law firms and the numbers in it are all made up."
+ },
+ {
+  "id": "intro",
+  "text": "Every Monday morning, the rank checks run on their own. Instead of working through dozens of spreadsheets, the team opens this one screen, and it only shows what changed."
+ },
+ {
+  "id": "tiles",
+  "text": "Up top, you can see how many checks ran, how many had a problem, and what the run cost."
+ },
+ {
+  "id": "rows",
+  "text": "Each row below is a keyword that moved, or had a problem. It shows where it was last week, where it is now, and a tag for what happened."
+ },
+ {
+  "id": "hartwell",
+  "text": "Click a row to see the proof. Hartwell dropped from number four to number eighteen."
+ },
+ {
+  "id": "hartwell2",
+  "text": "And Google is now showing a different page from their site. A blog post, instead of their home page."
+ },
+ {
+  "id": "history",
+  "text": "Further down, you get six weeks of history, and the actual Google results around their spot."
+ },
+ {
+  "id": "brennan",
+  "text": "Next, Brennan Lakeside. Their check failed, so there's nothing to report yet. Instead of guessing, the red button says Retry check."
+ },
+ {
+  "id": "retry",
+  "text": "After the retry, they're still at number seven, on the same page. So a failed check never turns into a fake drop."
+ },
+ {
+  "id": "delgado",
+  "text": "Now Delgado. Their check asked Google for twenty results, but only got ten back."
+ },
+ {
+  "id": "delgado2",
+  "text": "Their site wasn't in those ten, so it looked like it was missing. That's how a good ranking ends up reported as fifty-plus."
+ },
+ {
+  "id": "deeperbtn",
+  "text": "So this time, the red button says Check deeper."
+ },
+ {
+  "id": "deeper",
+  "text": "It checks the top fifty, and finds them at number nineteen, down three. That's a real result, so it can go in the client report."
+ },
+ {
+  "id": "note",
+  "text": "Write a short note for the client in your own words, then click Add to client report."
+ },
+ {
+  "id": "reports",
+  "text": "The Client reports tab shows exactly what each client will read. You can copy it straight into an email."
+ },
+ {
+  "id": "clients",
+  "text": "The Clients tab lists each firm's keywords, with six weeks of history."
+ },
+ {
+  "id": "clients2",
+  "text": "You can also switch to map results, and back to regular results."
+ },
+ {
+  "id": "runs",
+  "text": "Run history shows every weekly run, with the estimated cost before it runs, and the actual cost after."
+ },
+ {
+  "id": "runs2",
+  "text": "Retries and deeper checks add a little to the actual. These are sample prices, and you'd type in your provider's real price here."
+ },
+ {
+  "id": "add1",
+  "text": "Last, adding a new client. On the Clients tab, click Add client."
+ },
+ {
+  "id": "add2",
+  "text": "Enter the firm's name, their website, and the city to search from. Searching from the right city is what makes the rankings match what local searchers see."
+ },
+ {
+  "id": "add3",
+  "text": "Then connect their Google Search Console, for trend data straight from Google."
+ },
+ {
+  "id": "add4",
+  "text": "Next, the keywords. You can type them in, one per line."
+ },
+ {
+  "id": "add5",
+  "text": "Or upload the weekly rank sheet the team already uses. It picks up each keyword, the device, and the result type."
+ },
+ {
+  "id": "add6",
+  "text": "You can change any of them: desktop or mobile, organic or map pack."
+ },
+ {
+  "id": "add7",
+  "text": "As you go, it adds up the weekly checks, and what they'll cost."
+ },
+ {
+  "id": "add8",
+  "text": "Click Save, and they're all set. Their first check runs next Monday morning, with everyone else."
+ },
+ {
+  "id": "add9",
+  "text": "And Run history already counts them in next week's run."
+ },
+ {
+  "id": "end",
+  "text": "That's the tour. Try it yourself at the link on screen."
+ }
+]

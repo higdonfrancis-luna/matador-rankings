@@ -2,6 +2,12 @@
 
 Clickable prototype of a Rankings product for Matador Solutions (SEO for personal injury law firms). It replaces the 40 to 50 CSV rank sheets Matador's team runs every week with a review desk: checks run on a schedule, and the analyst only looks at what moved, with the evidence behind it.
 
+## Where we left off (Dec 4, 2026)
+
+- The walkthrough link (see Hosting) went to Nick. Waiting on feedback from Nick and the team before changing anything.
+- After that: stop adding features and show it to Eduardo. Ask him to bring three keywords his extension reported as "50+" and walk through what he would need to see before calling the client.
+- Still open: merging `handoff-three-changes` into `main` waits on Adam's OK. Until then, the latest work is on that branch.
+
 ## Background
 
 - Matador's technical SEO lead, Eduardo, built a Chrome extension that reads CSV rank sheets, sends keywords to the Serper.dev API and compares them with last month. It reports good rankings as "50+".
@@ -15,6 +21,8 @@ Clickable prototype of a Rankings product for Matador Solutions (SEO for persona
 - `walkthrough.html`: the page to share. A narrated video of the prototype (about four minutes, voiceover, no captions) and a button to the clickable demo.
 - `media/matador-rankings-walkthrough.mp4` and `media/walkthrough-poster.jpg`: the video and its opening frame. The video was recorded from `index.html`, so it goes out of date if the screens it shows change.
 - `_headers`: asks search engines not to list the site (`X-Robots-Tag: noindex`).
+- `video/`: the tools and voice clips that made the video, so it can be remade after a screen or a line changes (see Remaking the video).
+- `tests/`: automated checks of the demo in a headless browser (Playwright). `bash tests/run.sh` runs them all; all 119 passed on Dec 4, 2026.
 
 ## Hosting
 
@@ -24,6 +32,16 @@ Clickable prototype of a Rankings product for Matador Solutions (SEO for persona
 - To publish a change, commit and push first, then deploy a zip of the committed site files only, so `HANDOFF.md` (internal notes) stays off the site:
   - `git archive --format=zip -o site.zip HEAD index.html assets walkthrough.html media _headers`
   - POST `site.zip` to `https://api.netlify.com/api/v1/sites/<site ID>/deploys` with `Content-Type: application/zip`
+
+## Remaking the video
+
+The voice is 29 short clips in `video/clips/`, one per line of `video/narration.json`. Each `step('id', ...)` in `video/record.js` plays one clip and does the clicks that go with it.
+
+1. Only if the words change: edit `video/narration.json`, then run `python3 video/voice.py <id>,<id>` (or `all`). It needs OpenAI API access and checks each new clip by transcribing it back. The narration never names the client, so the name is not sent to the voice service.
+2. Run `node video/record.js` (about 4 minutes, it plays in real time), then `python3 video/finish.py`. Both write to `video/work/`, which git ignores.
+3. Watch `video/work/matador-rankings-walkthrough.mp4`, copy it and `video/work/walkthrough-poster.jpg` into `media/`, commit, and redeploy (see Hosting).
+
+`record.js` and `finish.py` repeat the steps that made the current video, moved into the repo. They have not been run end to end from here yet, so check the first video they make closely.
 
 ## Brand
 
@@ -62,11 +80,10 @@ Match leads.matadorsolutions.net and Matador AI Visibility:
 2. **Show how far the check got.** Example: "Requested 20, provider returned 10, no match." Show it in the evidence panel and the queue.
 3. **Cost shows estimated vs. actual.** Estimated spend before a run, actual charge after, retries included. Pricing varies by depth and processing mode (DataForSEO lets one task request multiple pages), so keep a rate input and label all numbers as simulated.
 
-Next: stop adding features and show it to Eduardo. Ask him to bring three keywords his extension reported as "50+" and walk through what he would need to see before calling the client.
-
 ## Working rules
 
 - Confirm the exact change with Adam before building anything, then ask to continue.
+- Keep updates to Adam short and in plain language: what changed and why, not how it was built.
 - Be surgical: do not delete or override code unless certain it must go. Leave no dead code; when removing a feature, remove all of it.
 - No em dashes anywhere.
 - Commit to GitHub with descriptive messages; no manual uploads.

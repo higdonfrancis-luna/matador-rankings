@@ -1,0 +1,205 @@
+{
+ "title": {
+  "id": "title",
+  "text": "Here's a quick tour of the rankings mock-up. The law firms and the numbers in it are all made up.",
+  "dur": 6.95,
+  "lead": 0.12,
+  "trail": 0.13
+ },
+ "intro": {
+  "id": "intro",
+  "text": "Every Monday morning, the rank checks run on their own. Instead of working through dozens of spreadsheets, the team opens this one screen, and it only shows what changed.",
+  "dur": 11.1,
+  "lead": 0.72,
+  "trail": 0.25
+ },
+ "tiles": {
+  "id": "tiles",
+  "text": "Up top, you can see how many checks ran, how many had a problem, and what the run cost.",
+  "dur": 6.85,
+  "lead": 0.5,
+  "trail": 0.31
+ },
+ "rows": {
+  "id": "rows",
+  "text": "Each row below is a keyword that moved, or had a problem. It shows where it was last week, where it is now, and a tag for what happened.",
+  "dur": 10.4,
+  "lead": 0.01,
+  "trail": 0.28
+ },
+ "hartwell": {
+  "id": "hartwell",
+  "text": "Click a row to see the proof. Hartwell dropped from number four to number eighteen.",
+  "dur": 6.35,
+  "lead": 0.02,
+  "trail": 0.38
+ },
+ "hartwell2": {
+  "id": "hartwell2",
+  "text": "And Google is now showing a different page from their site. A blog post, instead of their home page.",
+  "dur": 8.0,
+  "lead": 0.02,
+  "trail": 0.37
+ },
+ "history": {
+  "id": "history",
+  "text": "Further down, you get six weeks of history, and the actual Google results around their spot.",
+  "dur": 6.85,
+  "lead": 0.11,
+  "trail": 1.04
+ },
+ "brennan": {
+  "id": "brennan",
+  "text": "Next, Brennan Lakeside. Their check failed, so there's nothing to report yet. Instead of guessing, the red button says Retry check.",
+  "dur": 9.65,
+  "lead": 0.03,
+  "trail": 0.38
+ },
+ "retry": {
+  "id": "retry",
+  "text": "After the retry, they're still at number seven, on the same page. So a failed check never turns into a fake drop.",
+  "dur": 8.3,
+  "lead": 0.01,
+  "trail": 0.3
+ },
+ "delgado": {
+  "id": "delgado",
+  "text": "Now Delgado. Their check asked Google for twenty results, but only got ten back.",
+  "dur": 6.2,
+  "lead": 0.03,
+  "trail": 0.49
+ },
+ "delgado2": {
+  "id": "delgado2",
+  "text": "Their site wasn't in those ten, so it looked like it was missing. That's how a good ranking ends up reported as fifty-plus.",
+  "dur": 8.15,
+  "lead": 0.43,
+  "trail": 0.45
+ },
+ "deeperbtn": {
+  "id": "deeperbtn",
+  "text": "So this time, the red button says Check deeper.",
+  "dur": 4.05,
+  "lead": 0.04,
+  "trail": 0.26
+ },
+ "deeper": {
+  "id": "deeper",
+  "text": "It checks the top fifty, and finds them at number nineteen, down three. That's a real result, so it can go in the client report.",
+  "dur": 8.75,
+  "lead": 0.06,
+  "trail": 0.25
+ },
+ "note": {
+  "id": "note",
+  "text": "Write a short note for the client in your own words, then click Add to client report.",
+  "dur": 6.3,
+  "lead": 0.04,
+  "trail": 0.29
+ },
+ "reports": {
+  "id": "reports",
+  "text": "The Client reports tab shows exactly what each client will read. You can copy it straight into an email.",
+  "dur": 7.0,
+  "lead": 0.08,
+  "trail": 0.27
+ },
+ "clients": {
+  "id": "clients",
+  "text": "The Clients tab lists each firm's keywords, with six weeks of history.",
+  "dur": 5.7,
+  "lead": 0.04,
+  "trail": 0.51
+ },
+ "clients2": {
+  "id": "clients2",
+  "text": "You can also switch to map results, and back to regular results.",
+  "dur": 4.85,
+  "lead": 0.29,
+  "trail": 0.15
+ },
+ "runs": {
+  "id": "runs",
+  "text": "Run history shows every weekly run, with the estimated cost before it runs, and the actual cost after.",
+  "dur": 7.7,
+  "lead": 0.03,
+  "trail": 0.29
+ },
+ "runs2": {
+  "id": "runs2",
+  "text": "Retries and deeper checks add a little to the actual. These are sample prices, and you'd type in your provider's real price here.",
+  "dur": 8.3,
+  "lead": 0.04,
+  "trail": 0.29
+ },
+ "add1": {
+  "id": "add1",
+  "text": "Last, adding a new client. On the Clients tab, click Add client.",
+  "dur": 5.25,
+  "lead": 0.03,
+  "trail": 0.38
+ },
+ "add2": {
+  "id": "add2",
+  "text": "Enter the firm's name, their website, and the city to search from. Searching from the right city is what makes the rankings match what local searchers see.",
+  "dur": 10.25,
+  "lead": 0.4,
+  "trail": 0.5
+ },
+ "add3": {
+  "id": "add3",
+  "text": "Then connect their Google Search Console, for trend data straight from Google.",
+  "dur": 5.85,
+  "lead": 0.15,
+  "trail": 0.82
+ },
+ "add4": {
+  "id": "add4",
+  "text": "Next, the keywords. You can type them in, one per line.",
+  "dur": 5.1,
+  "lead": 0.04,
+  "trail": 0.73
+ },
+ "add5": {
+  "id": "add5",
+  "text": "Or upload the weekly rank sheet the team already uses. It picks up each keyword, the device, and the result type.",
+  "dur": 7.2,
+  "lead": 0.06,
+  "trail": 0.37
+ },
+ "add6": {
+  "id": "add6",
+  "text": "You can change any of them: desktop or mobile, organic or map pack.",
+  "dur": 6.25,
+  "lead": 0.04,
+  "trail": 0.45
+ },
+ "add7": {
+  "id": "add7",
+  "text": "As you go, it adds up the weekly checks, and what they'll cost.",
+  "dur": 5.0,
+  "lead": 0.02,
+  "trail": 0.34
+ },
+ "add8": {
+  "id": "add8",
+  "text": "Click Save, and they're all set. Their first check runs next Monday morning, with everyone else.",
+  "dur": 7.0,
+  "lead": 0.0,
+  "trail": 0.1
+ },
+ "add9": {
+  "id": "add9",
+  "text": "And Run history already counts them in next week's run.",
+  "dur": 5.6,
+  "lead": 0.07,
+  "trail": 0.99
+ },
+ "end": {
+  "id": "end",
+  "text": "That's the tour. Try it yourself at the link on screen.",
+  "dur": 4.4,
+  "lead": 0.11,
+  "trail": 0.31
+ }
+}
