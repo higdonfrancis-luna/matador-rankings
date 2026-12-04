@@ -25,15 +25,17 @@ Match leads.matadorsolutions.net and Matador AI Visibility:
 
 - Tabs: Weekly review, Clients, Run history, Client reports
 - Weekly review: stat tiles, review queue (All / Drops / Gains / Check issues) on the left, evidence panel on the right that updates per click
-- Evidence panel: result-state message, last week's URL beside this week's URL, Search Console labeled as a trend (supports a finding, cannot confirm one search), six-week history, what Google showed, analyst note, Mark reviewed, Add to client report
+- Evidence panel: result-state message, check depth (for example "Requested 20, provider returned 10, no match."), last week's URL beside this week's URL, Search Console labeled as a trend (supports a finding, cannot confirm one search), six-week history, what Google showed, analyst note, Mark reviewed, and one red action that follows the result state
 - Three result states: Check failed (unknown), Not found in checked depth, Found at #X
+- Red action by result state: Check failed gets Retry check, Not found gets Check deeper, Found gets Add to client report. Queue rows show how far each check got, for example "10 of 20 returned"
 - Retry check on the failed item (Brennan Lakeside) returns #7, unchanged
+- Check deeper on the not-found item (Delgado): its check asked for 20 and the provider returned 10. Checking the top 50 finds /motorcycle-accidents/ at #19, down 3
 - Clients: firm cards, eight keywords per firm with sparklines, Organic / Map pack toggle
-- Run history: checks, API calls, retries, cost per run, editable rate per call
+- Run history: checks, pages, retries, simulated estimate (before the run) vs. simulated actual (after, retries and deeper checks included), the next run's estimate, editable rate per page of 10 results. The Weekly review cost tile shows this run's actual with the estimate under it. Retry check and Check deeper add their pages to this week's actual
 - Client reports: the exact text a client reads, with Copy
 - Six fictional PI firms in Chicago suburbs. Wording states observations only; the analyst writes the "why" in their own words.
 
-## Next: three changes, then stop
+## Three changes (built)
 
 1. **Action matches the result state**
    - Timeout: **Retry check**
@@ -42,7 +44,7 @@ Match leads.matadorsolutions.net and Matador AI Visibility:
 2. **Show how far the check got.** Example: "Requested 20, provider returned 10, no match." Show it in the evidence panel and the queue.
 3. **Cost shows estimated vs. actual.** Estimated spend before a run, actual charge after, retries included. Pricing varies by depth and processing mode (DataForSEO lets one task request multiple pages), so keep a rate input and label all numbers as simulated.
 
-After that, stop adding features and show it to Eduardo. Ask him to bring three keywords his extension reported as "50+" and walk through what he would need to see before calling the client.
+Next: stop adding features and show it to Eduardo. Ask him to bring three keywords his extension reported as "50+" and walk through what he would need to see before calling the client.
 
 ## Working rules
 
