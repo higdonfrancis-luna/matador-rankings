@@ -6,7 +6,7 @@ Clickable prototype of a Rankings product for Matador Solutions (SEO for persona
 
 - The walkthrough link (see Hosting) went to Nick. Waiting on feedback from Nick and the team before changing anything.
 - After that: stop adding features and show it to Eduardo. Ask him to bring three keywords his extension reported as "50+" and walk through what he would need to see before calling the client.
-- Still open: merging `handoff-three-changes` into `main` waits on Adam's OK. Until then, the latest work is on that branch.
+- All of this is on `main` (merged from `handoff-three-changes` on Dec 4, 2026, with Adam's OK). Start new work from `main`.
 
 ## Background
 
@@ -28,7 +28,8 @@ Clickable prototype of a Rankings product for Matador Solutions (SEO for persona
 
 - Netlify project `matador-rankings` (team LUNAPhone, site ID `5134ac08-da0d-4b2b-ab33-466a70065196`). Not linked to GitHub, no build step.
 - Share link: https://matador-rankings.netlify.app/walkthrough (the video page). The demo on its own: https://matador-rankings.netlify.app/
-- Live site: deployed Dec 4, 2026 from commit 86edf51 on the `handoff-three-changes` branch, which is not merged into `main` yet.
+- Live site: deployed Dec 4, 2026 from commit 86edf51. Later commits only changed files that are not on the site (these notes, `tests/`, `video/`).
+- The GitHub repo is public (checked Dec 4, 2026), so anyone can read everything in it, these notes included.
 - To publish a change, commit and push first, then deploy a zip of the committed site files only, so `HANDOFF.md` (internal notes) stays off the site:
   - `git archive --format=zip -o site.zip HEAD index.html assets walkthrough.html media _headers`
   - POST `site.zip` to `https://api.netlify.com/api/v1/sites/<site ID>/deploys` with `Content-Type: application/zip`
