@@ -139,7 +139,7 @@ svg text{font-family:'DM Sans',sans-serif}
 .tbl td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
 .tbl .r{text-align:right;white-space:nowrap}
 .scroll{overflow-x:auto}
-@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 14px;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--ink3);font-size:12px;text-transform:uppercase;letter-spacing:.05em}.stack td.r{text-align:start}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 14px;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--ink3);font-size:12px;text-transform:uppercase;letter-spacing:.05em;white-space:normal}.stack td.r{text-align:start}}
 .rate{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .rate input{width:110px;border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:16px;min-height:44px}
 </style>
@@ -153,9 +153,9 @@ svg text{font-family:'DM Sans',sans-serif}
 
 <section id="v-runs" hidden>
 <div class="headrow"><div><h1>Run history</h1><p class="sub">Every weekly run, what it checked, what failed and what it cost.</p></div>
-<div class="rate"><label for="rate" class="mut">Cost per API call ($)</label><input id="rate" type="number" step="0.0001" min="0" value="0.0010"></div></div>
+<div class="rate"><label for="rate" class="mut">Rate per page of 10 results ($)</label><input id="rate" type="number" step="0.0001" min="0" value="0.0010"></div></div>
 <div class="card" style="margin-bottom:12px"><div class="scroll"><table class="tbl stack" id="runTable"></table></div></div>
-<p class="sample" style="margin-bottom:48px">Checking the top 20 takes two calls per keyword (two pages of 10). Retries count toward the cost. Enter your provider's real rate above.</p>
+<p class="sample" style="margin-bottom:48px">All costs are simulated. Estimated is worked out before a run: each check asks for the top 20, which is two pages of 10 results, at your rate per page. Actual is what the run was charged, retries and deeper checks included. Pricing varies by depth and processing mode (DataForSEO can return several pages in one task), so enter your provider's rate above.</p>
 </section>
 
 <style>
@@ -234,13 +234,14 @@ else{for(let p=Math.max(1,c.now-2);p<=c.now+1;p++)rows.push({p,l:p===c.now?f.nam
 return '<div class="serp">'+rows.map(r=>'<div class="'+(r.me?'me':'')+'"><span>#'+r.p+'</span><span>'+esc(r.l)+'</span><span>'+r.t+'</span></div>').join('')+'</div>'}
 
 const scoped=()=>ITEMS.filter(it=>S.firmFilter==='all'||it.firm===S.firmFilter);
-function renderTiles(){const its=scoped(),issues=its.filter(i=>groupOf(i)==='issue').length,open=its.filter(i=>!S.reviewed[i.id]).length;
-const calls=384*2+6,cost=(calls*S.rate).toFixed(2);
+const runPages=(r,ix)=>{const planned=r[1]*2;return {planned,pages:planned+r[2]+(ix?0:ITEMS.filter(i=>S.retried[i.id]&&i.retry||S.deeper[i.id]&&i.deeper).reduce((n,i)=>n+cur(i).serpDepth/10,0))}};
+const usd=pages=>'$'+(pages*S.rate).toFixed(3);
+function renderTiles(){const its=scoped(),issues=its.filter(i=>groupOf(i)==='issue').length,open=its.filter(i=>!S.reviewed[i.id]).length,run=runPages(RUNS[0],0);
 document.getElementById('tiles').innerHTML=[
 ['Checks this run','384','48 keywords × 8 markets and devices'],
 ['Need review',String(open),open+' of '+its.length+' still open',true],
 ['Check issues',String(issues),'Failed or outside checked depth'],
-['Cost this run','$'+cost,calls+' API calls incl. 6 retries']].map(t=>'<div class="card tile"><div class="lbl">'+t[0]+'</div><div class="n'+(t[3]?' red':'')+'">'+t[1]+'</div><div class="s">'+t[2]+'</div></div>').join('')}
+['Cost this run · simulated',usd(run.pages),'Actual · estimated '+usd(run.planned)]].map(t=>'<div class="card tile"><div class="lbl">'+t[0]+'</div><div class="n'+(t[3]?' red':'')+'">'+t[1]+'</div><div class="s">'+t[2]+'</div></div>').join('')}
 
 function renderQueue(){const its=scoped().filter(it=>S.filter==='all'||groupOf(it)===S.filter);
 document.getElementById('qCount').textContent=scoped().filter(i=>!S.reviewed[i.id]).length;
@@ -273,8 +274,10 @@ document.getElementById('kwTable').innerHTML='<thead><tr><th>Keyword</th><th>Dev
 return '<tr><td style="font-weight:600">'+esc(r.k)+'</td><td>'+r.d+'</td><td style="width:150px">'+spark(r.h)+'</td><td class="r">#'+l+'</td><td class="r">'+(n==null?'Unknown':'#'+n)+'</td><td class="r">'+ch+'</td></tr>'}).join('')+'</tbody>'}
 function spark(h){const W=120,H=28,vals=h.filter(v=>v!=null),mx=Math.max(...vals,5),mn=Math.min(...vals,1);let d='';h.forEach((v,i)=>{if(v==null)return;const x=4+i*(W-8)/5,y=4+(v-mn)*(H-8)/Math.max(1,mx-mn);d+=(d?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)});return '<svg viewBox="0 0 '+W+' '+H+'" width="120" height="28" aria-hidden="true"><path d="'+d+'" fill="none" stroke="#C62828" stroke-width="1.8"/></svg>'}
 
-function renderRuns(){
-document.getElementById('runTable').innerHTML='<thead><tr><th>Run</th><th class="r">Checks</th><th class="r">API calls</th><th class="r">Retries</th><th class="r">Cost</th><th>Status</th></tr></thead><tbody>'+RUNS.map(r=>{const calls=r[1]*2+r[2],ok=r[4]==='Complete';return '<tr><td><div style="font-weight:600">'+r[0]+'</div><div class="mut">Weekly check · 6:00 AM CT</div></td><td class="r">'+r[1]+'</td><td class="r">'+calls+'</td><td class="r">'+r[2]+'</td><td class="r">$'+(calls*S.rate).toFixed(2)+'</td><td><span class="badge '+(ok?'b-up':'b-warn')+'">'+r[4]+'</span></td></tr>'}).join('')+'</tbody>'}
+function renderRuns(){const next=RUNS[0][1]*2,manual=ITEMS.filter(i=>S.retried[i.id]&&i.retry).length;
+document.getElementById('runTable').innerHTML='<thead><tr><th>Run</th><th class="r">Checks</th><th class="r">Pages</th><th class="r">Retries</th><th class="r">Simulated estimate</th><th class="r">Simulated actual</th><th>Status</th></tr></thead><tbody>'+
+'<tr><td data-l="Run"><div style="font-weight:600">Dec 7, 2026</div><div class="mut">Next weekly check · 6:00 AM CT</div></td><td class="r" data-l="Checks">'+RUNS[0][1]+'</td><td class="r" data-l="Pages">'+next+' planned</td><td class="r" data-l="Retries"></td><td class="r" data-l="Simulated estimate">'+usd(next)+'</td><td class="r mut" data-l="Simulated actual">After the run</td><td data-l="Status"><span class="badge b-flat">Scheduled</span></td></tr>'+
+RUNS.map((r,ix)=>{const p=runPages(r,ix),ok=r[4]==='Complete';return '<tr><td data-l="Run"><div style="font-weight:600">'+r[0]+'</div><div class="mut">Weekly check · 6:00 AM CT</div></td><td class="r" data-l="Checks">'+r[1]+'</td><td class="r" data-l="Pages">'+p.pages+'</td><td class="r" data-l="Retries">'+(r[2]+(ix?0:manual))+'</td><td class="r" data-l="Simulated estimate">'+usd(p.planned)+'</td><td class="r" data-l="Simulated actual">'+usd(p.pages)+'</td><td data-l="Status"><span class="badge '+(ok?'b-up':'b-warn')+'">'+r[4]+'</span></td></tr>'}).join('')+'</tbody>'}
 
 function repEntries(fid){return ITEMS.filter(i=>i.firm===fid&&S.report[i.id])}
 function renderReports(){const withRep=FIRMS.filter(f=>repEntries(f.id).length);if(!S.repFirm||!withRep.some(f=>f.id===S.repFirm))S.repFirm=withRep.length?withRep[0].id:null;
