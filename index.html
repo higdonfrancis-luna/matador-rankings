@@ -191,7 +191,7 @@ const ITEMS=[
 {id:'i2',firm:'rc',kw:'truck accident attorney',device:'Desktop',type:'Map pack',state:'found',last:2,now:6,pageLast:'Google Business Profile',pageNow:'Google Business Profile',gsc:'Not available for map results',hist:[2,2,1,2,2,6],serpDepth:10,returned:10},
 {id:'i3',firm:'na',kw:'slip and fall lawyer',device:'Mobile',type:'Organic',state:'found',last:11,now:3,pageLast:'/practice-areas/',pageNow:'/slip-and-fall-lawyer/',gsc:'3.6 avg, up from 10.9',hist:[14,12,12,11,11,3],serpDepth:20,returned:20},
 {id:'i4',firm:'bl',kw:'personal injury lawyer',device:'Mobile',type:'Organic',state:'failed',last:7,now:null,pageLast:'/',pageNow:null,gsc:'7.1 avg, steady',hist:[8,7,7,6,7,null],serpDepth:20,returned:0,retry:{state:'found',now:7,pageNow:'/',returned:20}},
-{id:'i5',firm:'dp',kw:'motorcycle accident lawyer',device:'Desktop',type:'Organic',state:'notfound',last:16,now:null,pageLast:'/motorcycle-accidents/',pageNow:null,gsc:'19.8 avg, slipping from 15.2',hist:[13,14,15,15,16,null],serpDepth:20,returned:10},
+{id:'i5',firm:'dp',kw:'motorcycle accident lawyer',device:'Desktop',type:'Organic',state:'notfound',last:16,now:null,pageLast:'/motorcycle-accidents/',pageNow:null,gsc:'19.8 avg, slipping from 15.2',hist:[13,14,15,15,16,null],serpDepth:20,returned:10,deeper:{state:'found',now:19,pageNow:'/motorcycle-accidents/',serpDepth:50,returned:50}},
 {id:'i6',firm:'km',kw:'wrongful death attorney',device:'Mobile',type:'Organic',state:'found',last:9,now:5,pageLast:'/wrongful-death/',pageNow:'/wrongful-death/',gsc:'5.9 avg, up from 8.7',hist:[10,10,9,9,9,5],serpDepth:20,returned:20}];
 const KWS=['car accident lawyer','personal injury lawyer','truck accident attorney','slip and fall lawyer','motorcycle accident lawyer','wrongful death attorney','dog bite lawyer','injury lawyer near me'];
 const OTHERS=['Competitor firm','Legal directory listing','Competitor firm','Local news article','Competitor firm','Bar association page','Competitor firm','Review site listing'];
@@ -200,11 +200,11 @@ const RUNS=[['Nov 30, 2026',384,6,2,'1 failed · 1 returned 10 of 20'],['Nov 23,
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const firmOf=id=>FIRMS.find(f=>f.id===id);
 const ini=n=>n.split(/\s+/).filter(w=>/^[A-Z]/.test(w)).slice(0,2).map(w=>w[0]).join('');
-let S={tab:'review',filter:'all',sel:'i1',firm:'hw',mode:'organic',firmFilter:'all',repFirm:null,notes:{},reviewed:{},report:{},retried:{},rate:0.001};
-try{const v=JSON.parse(localStorage.getItem('matadorRank')||'null');if(v)S=Object.assign(S,{notes:v.notes||{},reviewed:v.reviewed||{},report:v.report||{},retried:v.retried||{},rate:v.rate??0.001})}catch(e){}
-const save=()=>{try{localStorage.setItem('matadorRank',JSON.stringify({notes:S.notes,reviewed:S.reviewed,report:S.report,retried:S.retried,rate:S.rate}))}catch(e){}};
+let S={tab:'review',filter:'all',sel:'i1',firm:'hw',mode:'organic',firmFilter:'all',repFirm:null,notes:{},reviewed:{},report:{},retried:{},deeper:{},rate:0.001};
+try{const v=JSON.parse(localStorage.getItem('matadorRank')||'null');if(v)S=Object.assign(S,{notes:v.notes||{},reviewed:v.reviewed||{},report:v.report||{},retried:v.retried||{},deeper:v.deeper||{},rate:v.rate??0.001})}catch(e){}
+const save=()=>{try{localStorage.setItem('matadorRank',JSON.stringify({notes:S.notes,reviewed:S.reviewed,report:S.report,retried:S.retried,deeper:S.deeper,rate:S.rate}))}catch(e){}};
 
-const cur=it=>S.retried[it.id]&&it.retry?Object.assign({},it,it.retry,{hist:it.hist.slice(0,5).concat([it.retry.now])}):it;
+const cur=it=>{const r=S.retried[it.id]&&it.retry||S.deeper[it.id]&&it.deeper;return r?Object.assign({},it,r,{hist:it.hist.slice(0,5).concat([r.now])}):it};
 const groupOf=it=>{const c=cur(it);if(c.state!=='found')return 'issue';return c.now>c.last?'drop':c.now<c.last?'gain':'flat'};
 const badge=it=>{const c=cur(it);
 if(c.state==='failed')return '<span class="badge b-warn">Check failed</span>';
@@ -260,9 +260,8 @@ ev.innerHTML='<div><div class="lbl">Evidence</div><h2 style="margin-top:4px">'+e
 '<div><div class="lbl" style="margin-bottom:6px">Six-week history</div>'+histSvg(c.hist)+'</div>'+
 '<div><div class="lbl" style="margin-bottom:6px">What Google showed · '+esc(f.city)+', '+c.device.toLowerCase()+'</div>'+serpList(it)+'</div>'+
 '<div><label class="lbl" for="note" style="display:block;margin-bottom:6px">Analyst note for the client</label><textarea id="note" placeholder="In your own words, what happened and what you recommend.">'+esc(S.notes[it.id]||'')+'</textarea></div>'+
-'<div class="acts">'+(c.state==='failed'?'<button class="btn red" type="button" id="retry">Retry check</button>':'')+
-'<button class="btn" type="button" id="markRev">'+(S.reviewed[it.id]?'Reviewed':'Mark reviewed')+'</button>'+
-'<button class="btn'+(c.state==='failed'?'':' red')+'" type="button" id="addRep"'+(c.state==='failed'?' disabled title="Retry the check first"':'')+'>'+(S.report[it.id]?'In client report':'Add to client report')+'</button></div><div class="toast" id="toast"></div>'}
+'<div class="acts"><button class="btn" type="button" id="markRev">'+(S.reviewed[it.id]?'Reviewed':'Mark reviewed')+'</button>'+
+(c.state==='failed'?'<button class="btn red" type="button" id="retry">Retry check</button>':c.state==='notfound'?'<button class="btn red" type="button" id="deeper">Check deeper</button>':'<button class="btn red" type="button" id="addRep">'+(S.report[it.id]?'In client report':'Add to client report')+'</button>')+'</div><div class="toast" id="toast"></div>'}
 
 function renderClients(){document.getElementById('firms').innerHTML=FIRMS.map(f=>{const n=ITEMS.filter(i=>i.firm===f.id&&!S.reviewed[i.id]).length;return '<button type="button" class="firm'+(S.firm===f.id?' on':'')+'" data-firm="'+f.id+'"><span class="av" style="background:'+f.color+'">'+ini(f.name)+'</span><span style="flex:1"><div style="font-weight:700">'+esc(f.name)+'</div><div class="mut">'+esc(f.city)+' · 8 keywords</div></span>'+(n?'<span class="badge b-down">'+n+' to review</span>':'<span class="badge b-flat">All clear</span>')+'</button>'}).join('');
 const f=firmOf(S.firm);document.getElementById('firmTitle').textContent=f.name;document.getElementById('firmSub').textContent=f.city+' · '+(S.mode==='organic'?'Organic results, checked to top 20':'Local map pack results');
@@ -302,6 +301,7 @@ else if(t.dataset.firm){S.firm=t.dataset.firm;renderClients()}
 else if(t.dataset.m){S.mode=t.dataset.m;document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b===t));renderClients()}
 else if(t.dataset.rf){S.repFirm=t.dataset.rf;renderReports()}
 else if(t.id==='retry'){t.disabled=true;t.textContent='Retrying…';setTimeout(()=>{S.retried[S.sel]=true;save();render();const ts=document.getElementById('toast');if(ts)ts.textContent='Check completed. Same page, same position as last week.'},900)}
+else if(t.id==='deeper'){const id=S.sel;t.disabled=true;t.textContent='Checking deeper…';setTimeout(()=>{S.deeper[id]=true;save();render();const c=cur(ITEMS.find(i=>i.id===id)),ts=document.getElementById('toast');if(ts&&S.sel===id)ts.textContent='Checked the top '+c.serpDepth+'. Found '+c.pageNow+' at #'+c.now+'.'},900)}
 else if(t.id==='markRev'){S.reviewed[S.sel]=!S.reviewed[S.sel];save();render()}
 else if(t.id==='addRep'){S.report[S.sel]=true;S.reviewed[S.sel]=true;save();render();const ts=document.getElementById('toast');if(ts)ts.textContent='Added. See it under Client reports.'}
 else if(t.id==='runNow'){t.textContent='Checks are already current';setTimeout(()=>{t.textContent='Run checks now'},1600)}
