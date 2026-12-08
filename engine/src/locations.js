@@ -1,0 +1,81 @@
+// Turns a sheet GEO ("Brooklyn, NY", "NYC", "Minnesota", "Bloomingdale") into the
+// canonical Google location SerpApi searches from. Never falls back to US-wide on
+// its own: anything it cannot match is returned as needs_review with candidates.
+
+export const STATES = {AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California',
+  CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii',
+  ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky',
+  LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan',
+  MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada',
+  NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina',
+  ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania',
+  RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas',
+  UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia',
+  WI: 'Wisconsin', WY: 'Wyoming', DC: 'District of Columbia'};
+const STATE_NAMES = new Set(Object.values(STATES).map(s => s.toLowerCase()));
+
+const ALIASES = {
+  nyc: 'New York,New York,United States',
+  'new york city': 'New York,New York,United States',
+};
+const NATIONWIDE = /^(nation ?wide|national|usa?|united states)$/i;
+
+const norm = s => s.toLowerCase().replace(/^st\.?\s+/, 'saint ').replace(/[^a-z ]/g, '').trim();
+
+// Split "City, ST" into parts. A bare city takes the sheet's main state.
+export function splitGeo(geo, defaultState = null) {
+  const g = geo.trim();
+  if (!g) return {kind: 'blank'};
+  if (NATIONWIDE.test(g)) return {kind: 'country'};
+  if (ALIASES[g.toLowerCase()]) return {kind: 'fixed', canonical: ALIASES[g.toLowerCase()]};
+  if (STATE_NAMES.has(g.toLowerCase())) return {kind: 'state', state: g.replace(/\b\w/g, c => c.toUpperCase())};
+  const m = g.match(/^(.+?),\s*([A-Za-z]{2}|[A-Za-z ]+)$/);
+  if (m) {
+    const st = STATES[m[2].toUpperCase()] || (STATE_NAMES.has(m[2].toLowerCase()) ? m[2] : null);
+    if (st) return {kind: 'city', city: m[1].trim(), state: st};
+  }
+  return defaultState ? {kind: 'city', city: g, state: defaultState, assumedState: true} : {kind: 'unknown'};
+}
+
+// The sheet's main state: the most common two-letter suffix among its GEOs.
+export function mainState(geos) {
+  const counts = {};
+  for (const g of geos) {
+    const p = splitGeo(g);
+    if (p.kind === 'city') counts[p.state] = (counts[p.state] || 0) + 1;
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+}
+
+// lookup(query) returns SerpApi /locations.json entries. Injected so tests run offline.
+export async function resolveGeo(geo, {lookup, defaultState = null, keyword = ''}) {
+  const p = splitGeo(geo, defaultState);
+  if (p.kind === 'country') return {status: 'ok', canonical: null, note: 'Nationwide, no city targeting'};
+  if (p.kind === 'fixed') return {status: 'ok', canonical: p.canonical};
+  if (p.kind === 'state') return {status: 'ok', canonical: `${p.state},United States`};
+  if (p.kind !== 'city') return {status: 'needs_review', reason: `GEO "${geo}" is not a recognizable place`, candidates: []};
+
+  const tryCity = async (city, why) => {
+    // Google spells some cities "Saint", sheets often say "St."; search both spellings.
+    const spellings = [...new Set([city, city.replace(/^St\.?\s+/i, 'Saint ')])];
+    const found = (await Promise.all(spellings.map(lookup))).flat().filter(l => l.country_code === 'US');
+    const exact = found.filter(l => norm(l.name) === norm(city));
+    const sameState = exact.filter(l => l.canonical_name.split(',')[1] === p.state);
+    if (sameState.length) {
+      const best = sameState.sort((a, b) => (b.reach || 0) - (a.reach || 0))[0];
+      return {status: 'ok', canonical: best.canonical_name, ...(why ? {note: why} : {})};
+    }
+    return {exact, found};
+  };
+
+  let r = await tryCity(p.city, p.assumedState ? `GEO had no state; used ${p.state}` : '');
+  if (r.status) return r;
+  // The keyword often spells the city correctly when the GEO has a typo ("Deluth" vs "Duluth").
+  const kwCity = keyword.match(/\b([A-Z][a-zA-Z.]+(?: [A-Z][a-zA-Z.]+)*),\s*[A-Z]{2}\b/)?.[1];
+  if (kwCity && norm(kwCity) !== norm(p.city)) {
+    const k = await tryCity(kwCity, `GEO "${geo}" corrected to "${kwCity}" from the keyword`);
+    if (k.status) return k;
+  }
+  const candidates = [...r.exact, ...r.found].slice(0, 5).map(l => l.canonical_name);
+  return {status: 'needs_review', reason: `No Google location for "${p.city}, ${p.state}"`, candidates: [...new Set(candidates)]};
+}
