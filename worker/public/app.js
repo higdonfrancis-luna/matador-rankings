@@ -117,7 +117,7 @@ async function showClient(id) {
   ${review.length ? `<section class="card panel"><div class="lbl">Locations to confirm</div>
     <p class="note">Google has no exact match for these. Pick where their keywords should be searched from; they are skipped until you do.</p>
     ${review.map(g => `<form class="geo" data-geo="${esc(g.geo)}"><b>${esc(g.geo)}</b>
-      <select name="pick">${g.candidates.map(c => `<option>${esc(c)}</option>`).join('')}<option value="__other">Other (ZIP code or city)</option></select>
+      <select name="pick">${g.candidates.map(c => `<option value="${esc(c)}">${esc(c.replaceAll(',', ', '))}</option>`).join('')}<option value="__other">Other (ZIP code or city)</option></select>
       <input name="other" placeholder="e.g. 85018,Arizona,United States" hidden>
       <button class="btn">Use this</button></form>`).join('')}</section>` : ''}
 
