@@ -110,3 +110,30 @@ test('adding the same client twice is refused, and a location Google does not kn
   assert.deepEqual(await app.db.prepare('SELECT status, canonical FROM geos WHERE client_id = ?').bind(id).first(),
     { status: 'ok', canonical: '85016,Arizona,United States' });
 });
+
+test('only the keywords shown in the confirmation are started, even if a busy one has finished since', async t => {
+  const searched = [];
+  const app = await startApp({ search(params) { searched.push(params.get('q')); return resultAt(2); } });
+  t.after(() => app.dispose());
+  const { id } = await (await app.addClient('Approval fixture', ['USA,,busy keyword,2,note', 'USA,,approved keyword,2,note'])).json();
+  const endpoint = '/api/clients/' + id;
+  const ids = Object.fromEntries((await app.db.prepare('SELECT id, keyword FROM keywords WHERE client_id = ?').bind(id).all())
+    .results.map(k => [k.keyword, k.id]));
+
+  // Someone is already checking the first keyword when the confirmation for the second one opens.
+  assert.equal((await app.api('POST', endpoint + '/runs', { month: '2026-12', keywords: [ids['busy keyword']] })).ok, true);
+  // It finishes while the confirmation is still on screen.
+  await app.tick();
+  assert.deepEqual(searched, ['busy keyword']);
+
+  const started = await (await app.api('POST', endpoint + '/runs', { month: '2026-12', geo: 'USA', keywords: [ids['approved keyword']] })).json();
+  assert.deepEqual({ jobs: started.jobs, queued: started.queued, waiting: started.waiting }, { jobs: 1, queued: 1, waiting: 0 });
+  await app.tick();
+  assert.deepEqual(searched, ['busy keyword', 'approved keyword'], 'the finished keyword is not searched a second time');
+  const jobs = await app.db.prepare(`SELECT k.keyword, COUNT(*) AS jobs FROM jobs j JOIN keywords k ON k.id = j.keyword_id
+    WHERE k.client_id = ? GROUP BY k.keyword ORDER BY k.keyword`).bind(id).all();
+  assert.deepEqual(jobs.results, [{ keyword: 'approved keyword', jobs: 1 }, { keyword: 'busy keyword', jobs: 1 }]);
+
+  const none = await app.api('POST', endpoint + '/runs', { month: '2026-12', keywords: [] });
+  assert.equal(none.status, 400, 'an approval of nothing starts nothing');
+});
