@@ -15,6 +15,7 @@ let build = null;   // the server build this tab was loaded with
 let stale = false;  // the server has been updated since then
 let cur = null;     // the client on screen (see openClient)
 let dlgUse = 0;     // bumps each time the pop-up window is reused
+let saving = false; // a batch of sheets is being saved; the page stays where it is until the last one is done
 
 class SignedOut extends Error {}
 
@@ -64,7 +65,12 @@ function markStale() {
   stale = true;
   banner.hidden = false;
 }
-$('reloadBtn').onclick = () => location.reload();
+$('reloadBtn').onclick = () => {
+  if (saving) say('Sheets are still being saved. Refresh when they are done.');
+  else location.reload();
+};
+// Asked by the browser before the tab is closed, reloaded or sent elsewhere while a batch is saving.
+const keepPage = e => { e.preventDefault(); e.returnValue = ''; };
 
 // ---------- Getting around ----------
 function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
@@ -76,6 +82,11 @@ function leavePage() {
 }
 
 function route() {
+  if (saving) {   // Back, Forward or a typed address mid-batch: stay with the batch
+    if (location.hash.startsWith('#/client/')) location.hash = '#/';
+    setText('bulkMsg', 'Still saving. This page stays here until every sheet is done.');
+    return;
+  }
   if (stale) { location.reload(); return; }   // moving between pages is a safe moment to pick up the new version
   leavePage();
   const m = location.hash.match(/^#\/client\/(\d+)/);
@@ -167,7 +178,13 @@ async function showClients() {
   app.querySelectorAll('[data-client]').forEach(b => { b.onclick = () => go(`#/client/${b.dataset.client}`); });
   const bulk = $('bulkForm');
   $('bulkBtn').onclick = () => { bulk.hidden = false; $('bulkFiles').focus(); };
-  $('bulkClose').onclick = route;   // back to a fresh list, with anything just saved on it
+  $('bulkClose').onclick = async () => {
+    const left = sheets.filter(s => s.info && !s.saved).length;
+    if (left && !(await confirmAction({title: 'Close without saving?', confirm: 'Close',
+      body: `${plural(left, 'sheet')} on this list ${left === 1 ? 'has' : 'have'} not been saved.`}))) return;
+    sheets = [];
+    route();   // back to a fresh list, with anything just saved on it
+  };
   $('bulkFiles').addEventListener('change', e => reviewSheets([...e.target.files], mine));
   bulk.addEventListener('submit', e => { e.preventDefault(); saveSheets(mine); });
 
@@ -186,7 +203,7 @@ const nameFromFile = file => file.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').
 
 // While sheets are being read or saved, nothing on the screen can be changed: what is saved is exactly what was shown.
 function lockBulk(locked) {
-  $('bulkFiles').disabled = $('bulkClose').disabled = $('bulkBtn').disabled = $('addBtn').disabled = locked;
+  $('bulkFiles').disabled = $('bulkClose').disabled = $('bulkBtn').disabled = $('addBtn').disabled = signout.disabled = locked;
   app.querySelectorAll('[data-client]').forEach(card => { card.disabled = locked; });   // no leaving the page mid-batch by a click
   sheets.forEach((s, i) => {
     if (!s.info) return;
@@ -238,29 +255,28 @@ async function saveSheets(mine) {
   const approved = sheets.map((s, i) => ({s, i, name: s.info ? form.elements[`name${i}`].value : '', domain: s.info ? form.elements[`domain${i}`].value : ''}))
     .filter(row => row.s.info && !row.s.saved);
   lockBulk(true);
+  saving = true;
+  window.addEventListener('beforeunload', keepPage);
   let saved = 0, failed = 0;
-  // The batch always runs to the end. If the page is left some other way (the browser's Back button, say),
-  // the remaining sheets are still saved; only the on-screen updates stop.
-  const onScreen = () => mine === view;
   const links = [];
-  for (const {s, i, name, domain} of approved) {
-    const cell = onScreen() ? $(`bulkState${i}`) : null;
-    if (cell) { cell.className = 'muted'; cell.textContent = 'Saving...'; }
-    try {
-      const r = await api('/api/clients', {method: 'POST', body: JSON.stringify({name, domain, csv: s.csv})});
-      s.saved = true; saved++;
-      links.push([i, r.id]);
-      if (onScreen()) cell.textContent = 'Saved';
-    } catch (err) {
-      if (err instanceof SignedOut) return;
-      failed++;
-      if (onScreen()) { cell.className = 'err'; cell.textContent = err.message; }
+  try {
+    for (const {s, i, name, domain} of approved) {
+      const cell = $(`bulkState${i}`);
+      cell.className = 'muted'; cell.textContent = 'Saving...';
+      try {
+        const r = await api('/api/clients', {method: 'POST', body: JSON.stringify({name, domain, csv: s.csv})});
+        s.saved = true; saved++;
+        links.push([i, r.id]);
+        cell.textContent = 'Saved';
+      } catch (err) {
+        if (err instanceof SignedOut) return;   // the sign-in screen has replaced this one
+        failed++;
+        cell.className = 'err'; cell.textContent = err.message;
+      }
     }
-  }
-  if (!onScreen()) {
-    // Finished after the page was left: if the client list is showing, bring it up to date.
-    if (!cur && !location.hash.startsWith('#/client/')) route();
-    return;
+  } finally {
+    saving = false;
+    window.removeEventListener('beforeunload', keepPage);
   }
   // Links to the new clients appear only now, when following one can no longer interrupt anything.
   for (const [i, id] of links) $(`bulkState${i}`).innerHTML = `<a href="#/client/${id}">Saved</a>`;

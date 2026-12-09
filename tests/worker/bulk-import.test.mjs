@@ -66,10 +66,10 @@ async function holdSave(page, name) {
   const release = Promise.withResolvers();
   await page.route(url => url.pathname === '/api/clients', async route => {
     const request = route.request();
-    if (request.method() !== 'POST' || request.postDataJSON().name !== name) return route.continue();
+    if (request.method() !== 'POST' || request.postDataJSON().name !== name) return route.fallback();
     arrived.resolve();
     await release.promise;
-    await route.continue();
+    await route.fallback();
   });
   return { arrived: arrived.promise, release: release.resolve };
 }
@@ -108,18 +108,50 @@ test('while a batch is saving, nothing on the page can be clicked to leave it, a
   await page.getByText('4 clients with rank sheets').waitFor();
 });
 
-test('leaving the page another way mid-batch still saves every approved sheet and the list shows them all', { timeout: 40000 }, async t => {
-  const { page, names } = await openBulkWithThree(t);
+test('Back, a refresh request or closing the tab mid-batch cannot cut it short, and a sheet that fails stays on screen to fix', { timeout: 40000 }, async t => {
+  const { app, page, names } = await openBulkWithThree(t);
+  await page.getByLabel('Website for Third.csv').fill('');   // Third will be refused: no website
+  // The first save's answer arrives from a newer build, so the "new version" notice is showing mid-batch.
+  await page.route(url => url.pathname === '/api/clients', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'x-app-version': 'a-newer-build' } });
+  }, { times: 1 });
   const second = await holdSave(page, 'Second');
+  await page.evaluate(() => { window.keptSinceLoad = true; });
   await page.getByRole('button', { name: 'Save all' }).click();
   await second.arrived;
-  // What the browser's Back or Forward button, or a typed address, does: the page changes without a click on it.
-  await page.evaluate(() => { location.hash = '#/client/1'; });
-  await page.getByRole('heading', { name: 'Existing', exact: true }).waitFor();
-  await page.getByRole('button', { name: /All clients/ }).click();
-  await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
+  await page.getByText('A new version of Matador Rankings is ready.').waitFor();
+
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await page.getByText('Sheets are still being saved. Refresh when they are done.').waitFor();
+  await page.evaluate(() => { location.hash = '#/client/1'; });   // what Back, Forward or a typed address does
+  await page.getByText('Still saving. This page stays here until every sheet is done.').waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Clients', exact: true }).isVisible(), true);
+  assert.equal(await page.evaluate(() => {
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    return leaving.defaultPrevented;
+  }), true, 'the browser is asked to confirm before the tab is closed or reloaded');
+  assert.equal(await page.getByRole('button', { name: 'Sign Out' }).isDisabled(), true);
+
   second.release();
-  await page.getByText('4 clients with rank sheets').waitFor({ timeout: 15000 });
+  await page.getByText('2 clients saved. 1 need a fix: correct the row and press Save all again.').waitFor();
+  assert.equal(await page.evaluate(() => window.keptSinceLoad), true, 'the page was never reloaded');
+  await page.getByRole('row', { name: /Third\.csv/ }).getByText(/Website is required/).waitFor();
+  assert.deepEqual(await names(), ['Existing', 'First', 'Second']);
+
+  // Closing with a sheet still unsaved asks first.
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog').getByText('1 sheet on this list has not been saved.').waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByLabel('Website for Third.csv').fill('third.example.test');
+  await page.getByRole('button', { name: 'Save all' }).click();
+  await page.getByText('1 client saved.').waitFor();
   assert.deepEqual(await names(), ['Existing', 'First', 'Second', 'Third']);
-  assert.deepEqual((await page.locator('[data-client] h2').allTextContents()).sort(), ['Existing', 'First', 'Second', 'Third']);
+  assert.equal(await page.evaluate(() => {
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    return leaving.defaultPrevented;
+  }), false, 'once the batch is done the page can be left freely');
 });
