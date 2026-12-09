@@ -25,9 +25,9 @@ jobs:
       - name: Install wrangler
         working-directory: worker
         run: npm install --no-audit --no-fund
-      - name: Database tables
+      - name: Database migrations
         working-directory: worker
-        run: npx wrangler d1 execute matador-rankings-db --remote --file=schema.sql
+        run: npx wrangler d1 migrations apply matador-rankings-db --remote
       - name: Deploy
         working-directory: worker
         run: npx wrangler deploy

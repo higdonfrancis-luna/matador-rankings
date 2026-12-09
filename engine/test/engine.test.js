@@ -148,3 +148,9 @@ test('review fix: a shallow absence cannot prove a deep page disappeared', () =>
   assert.equal(decide(48, [shallow, shallow, shallow]).status, 'unresolved');
   assert.deepEqual(decide(30, [shallow, shallow]), {status: 'confirmed', rank: 50, checks: 2}, 'but it does cover #30');
 });
+
+test('a failed check does not use up one of the three votes', () => {
+  assert.equal(decide(5, [ok(16), fail, ok(5)]).status, 'recheck', 'two real results that disagree get a third');
+  assert.deepEqual(decide(5, [ok(16), fail, ok(5), ok(6)]), {status: 'confirmed', rank: 6, checks: 3});
+  assert.equal(decide(5, [ok(16), fail, ok(5), fail, fail]).status, 'unresolved', 'but not forever');
+});

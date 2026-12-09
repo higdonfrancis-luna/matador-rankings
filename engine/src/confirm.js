@@ -51,7 +51,8 @@ export function decide(previous, checks, {maxChecks = 3} = {}) {
       }
     }
   }
-  if (checks.length >= maxChecks) {
+  // Only real results count toward the limit; failed checks get a couple of extra tries.
+  if (good.length >= maxChecks || checks.length >= maxChecks + 2) {
     return {status: 'unresolved', reason: `Checks disagree (${good.map(rankOf).join(', ')}); last confirmed rank kept`};
   }
   return {status: 'recheck', reason: good.length === 1

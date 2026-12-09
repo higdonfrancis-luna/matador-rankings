@@ -12,6 +12,7 @@ run_worker_first = ["/api/*"]
 binding = "DB"
 database_name = "matador-rankings-db"
 database_id = "28bc81cf-cd63-4b9f-8f1b-8f01398009f2"
+migrations_dir = "migrations"
 
 # Every minute, settle checks that are due (first checks and spaced rechecks).
 [triggers]

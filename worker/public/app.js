@@ -99,7 +99,7 @@ async function showClient(id) {
   signout.hidden = false;
   const {client, geos, run, keywords} = data;
   const jobs = keywords.filter(k => k.job_id);
-  const active = run && !run.finished_at;
+  const active = run?.active;
   const settled = jobs.filter(k => ['confirmed', 'unresolved', 'needs_location'].includes(k.status)).length;
   const counts = {
     up: jobs.filter(k => k.status === 'confirmed' && k.previous != null && k.rank < k.previous).length,
@@ -126,7 +126,7 @@ async function showClient(id) {
       <label>Month<input type="month" id="month" value="${run?.month || thisMonth()}" style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:42px"></label>
       <label>Keywords<select id="geoPick"><option value="">All locations (${keywords.length})</option>
         ${geoNames.map(g => `<option value="${esc(g)}">${esc(g)} (${keywords.filter(k => k.geo === g).length})</option>`).join('')}</select></label>
-      <button class="btn red" id="runBtn" ${active ? 'disabled' : ''}>${active ? 'Checks running' : 'Run checks'}</button>
+      <button class="btn red" id="runBtn">Run checks</button>
     </div>
     ${run ? `<div class="progress" aria-hidden="true"><i style="width:${jobs.length ? Math.round(settled / jobs.length * 100) : 0}%"></i></div>
       <p class="note">${active ? `Checking ${esc(monthName(run.month))}: ${settled} of ${jobs.length} settled. Drops are rechecked ${run.recheck_minutes >= 60 ? Math.round(run.recheck_minutes / 60) + ' hours' : run.recheck_minutes + ' minutes'} later before they count.`
@@ -160,8 +160,9 @@ async function showClient(id) {
     const btn = document.getElementById('runBtn');
     btn.disabled = true;
     try {
-      await api(`/api/clients/${id}/runs`, {method: 'POST', body: JSON.stringify({month: document.getElementById('month').value, geo: document.getElementById('geoPick').value || undefined})});
-      showClient(id);
+      const res = await api(`/api/clients/${id}/runs`, {method: 'POST', body: JSON.stringify({month: document.getElementById('month').value, geo: document.getElementById('geoPick').value || undefined})});
+      await showClient(id);
+      if (res.skipped) document.getElementById('runErr').textContent = `${res.skipped} keyword${res.skipped > 1 ? 's were' : ' was'} already being checked and left as is.`;
     } catch (err) { document.getElementById('runErr').textContent = err.message; btn.disabled = false; }
   };
 
@@ -216,7 +217,7 @@ async function showEvidence(jobId) {
     recheck: `Waiting for a recheck at ${localTime(job.due_at)}`,
     needs_location: 'Waiting for a search location',
   }[job.status] || 'Waiting to be checked';
-  dlg.innerHTML = `<div class="dlghead"><div><div class="lbl">${esc(job.geo)} · searched from ${esc((job.canonical || 'the whole US').replaceAll(',', ', '))}</div>
+  dlg.innerHTML = `<div class="dlghead"><div><div class="lbl">${esc(job.geo)} · ${job.status === 'needs_location' ? 'search location not chosen yet' : `searched from ${esc((job.canonical || 'the whole US').replaceAll(',', ', '))}`}</div>
       <h2 style="margin:4px 0 0;font-size:20px">${esc(job.keyword)}</h2>
       <p class="sub">Last confirmed: ${rankText(job.previous).replace(/<[^>]+>/g, '')}. ${esc(verdict)}.</p></div>
     <button class="x" aria-label="Close" onclick="document.getElementById('evidence').close()">&times;</button></div>

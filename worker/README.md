@@ -9,14 +9,14 @@ exports the sheet in its usual format.
   are rechecked hours later and only recorded when two checks agree
 - `src/auth.js`: team sign-in with one shared password and a signed cookie
 - `public/`: the screens
-- `schema.sql`: database tables (Cloudflare D1, `matador-rankings-db`)
+- `migrations/`: database tables (Cloudflare D1, `matador-rankings-db`), applied in order on each deploy
 
 Client sheets and results live in the database, never in this repo.
 
 ## Deploy
 
 Pushing to `main` (changes under `worker/` or `engine/`) runs
-`.github/workflows/deploy-rankings-worker.yml`: engine tests, database tables,
+`.github/workflows/deploy-rankings-worker.yml`: engine tests, database migrations,
 then `wrangler deploy`. It needs one repository secret, `CLOUDFLARE_API_TOKEN`.
 
 The worker's own secrets are set once in Cloudflare, not in GitHub:
@@ -27,7 +27,7 @@ The worker's own secrets are set once in Cloudflare, not in GitHub:
 ```
 cd worker
 npm install
-npx wrangler d1 execute matador-rankings-db --local --file=schema.sql
+npx wrangler d1 migrations apply matador-rankings-db --local
 # put SERPAPI_KEY, TEAM_PASSWORD and SESSION_SECRET in worker/.dev.vars (git ignores it)
 npx wrangler dev
 ```
