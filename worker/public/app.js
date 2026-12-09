@@ -3,6 +3,7 @@ const app = document.getElementById('app');
 const dlg = document.getElementById('evidence');
 const signout = document.getElementById('signout');
 let poller = null;
+let view = 0; // bumps on every navigation, so a page the user has left never draws over the current one
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const thisMonth = () => new Date().toLocaleString('en-CA', {timeZone: 'America/Chicago'}).slice(0, 7);
@@ -21,6 +22,7 @@ function stopPolling() { if (poller) clearInterval(poller); poller = null; }
 
 function route() {
   stopPolling();
+  view++;
   const m = location.hash.match(/^#\/client\/(\d+)/);
   return m ? showClient(Number(m[1])) : showClients();
 }
@@ -30,6 +32,7 @@ signout.addEventListener('click', async () => { await api('/api/logout', {method
 
 function showLogin() {
   stopPolling();
+  view++;
   signout.hidden = true;
   app.innerHTML = `<form class="card login" id="loginForm">
     <h1>Sign in</h1><p class="sub">Matador team access</p>
@@ -48,7 +51,9 @@ function showLogin() {
 
 // ---------- Clients ----------
 async function showClients() {
+  const mine = view;
   const clients = await api('/api/clients');
+  if (mine !== view) return;
   signout.hidden = false;
   app.innerHTML = `<div class="headrow"><div><h1>Clients</h1><p class="sub">${clients.length} client${clients.length === 1 ? '' : 's'} with rank sheets</p></div>
     <button class="btn red" id="addBtn">Add client</button></div>
@@ -95,7 +100,10 @@ function clientCard(c) {
 let filter = 'all';
 
 async function showClient(id) {
+  const mine = view;
   const data = await api(`/api/clients/${id}`);
+  if (mine !== view) return;
+  stopPolling();
   signout.hidden = false;
   const {client, geos, run, keywords} = data;
   const jobs = keywords.filter(k => k.job_id);
@@ -127,6 +135,7 @@ async function showClient(id) {
       <label>Keywords<select id="geoPick"><option value="">All locations (${keywords.length})</option>
         ${geoNames.map(g => `<option value="${esc(g)}">${esc(g)} (${keywords.filter(k => k.geo === g).length})</option>`).join('')}</select></label>
       <button class="btn red" id="runBtn">Run checks</button>
+      ${active ? '<button class="btn" id="stopBtn">Stop checks</button>' : ''}
     </div>
     ${run ? `<div class="progress" aria-hidden="true"><i style="width:${jobs.length ? Math.round(settled / jobs.length * 100) : 0}%"></i></div>
       <p class="note">${active ? `Checking ${esc(monthName(run.month))}: ${settled} of ${jobs.length} settled. Drops are rechecked ${run.recheck_minutes >= 60 ? Math.round(run.recheck_minutes / 60) + ' hours' : run.recheck_minutes + ' minutes'} later before they count.`
@@ -158,6 +167,14 @@ async function showClient(id) {
   });
   document.getElementById('runBtn').onclick = async () => {
     const btn = document.getElementById('runBtn');
+    const geo = document.getElementById('geoPick').value;
+    const count = keywords.filter(k => !geo || k.geo === geo).length;
+    const ok = await confirmAction({
+      title: `Check ${count} keyword${count === 1 ? '' : 's'}?`,
+      body: `${esc(client.name)} · ${geo ? esc(geo) : 'all locations'} · ${esc(monthName(document.getElementById('month').value))}<br>
+        This uses about <b>${(count * 3).toLocaleString()} SerpApi searches</b> (1 to 6 per keyword, more for keywords that are not found).`,
+      usage: true, confirm: 'Run checks'});
+    if (!ok) return;
     btn.disabled = true;
     try {
       const res = await api(`/api/clients/${id}/runs`, {method: 'POST', body: JSON.stringify({month: document.getElementById('month').value, geo: document.getElementById('geoPick').value || undefined})});
@@ -166,11 +183,24 @@ async function showClient(id) {
     } catch (err) { document.getElementById('runErr').textContent = err.message; btn.disabled = false; }
   };
 
+  const stopBtn = document.getElementById('stopBtn');
+  if (stopBtn) stopBtn.onclick = async () => {
+    const ok = await confirmAction({title: 'Stop checks for this client?',
+      body: 'Keywords not checked yet are skipped and scheduled rechecks are cancelled. Searches already running finish and keep their results.',
+      confirm: 'Stop checks'});
+    if (!ok) return;
+    try {
+      const r = await api(`/api/clients/${id}/stop`, {method: 'POST'});
+      await showClient(id);
+      document.getElementById('runErr').textContent = `Stopped: ${r.dropped} not started, ${r.cancelled} rechecks cancelled.`;
+    } catch (err) { document.getElementById('runErr').textContent = err.message; }
+  };
+
+  // While checks run, refresh this page's view. The checks themselves run on the server's schedule.
   if (active) {
-    poller = setInterval(async () => {
-      try { await api('/api/process', {method: 'POST'}); } catch { /* the scheduled job keeps going */ }
-      if (location.hash === `#/client/${id}` && !dlg.open) showClient(id);
-    }, 8000);
+    poller = setInterval(() => {
+      if (mine === view && !dlg.open) showClient(id).catch(() => {});
+    }, 10000);
   }
 }
 
@@ -190,6 +220,7 @@ function row(k) {
     recheck: `<span class="badge b-warn">Recheck ${k.due_at ? localTime(k.due_at) : ''}</span>`,
     unresolved: '<span class="badge b-warn">Results unstable</span>',
     needs_location: '<span class="badge b-warn">Choose location</span>',
+    stopped: '<span class="badge b-flat">Stopped</span>',
   }[k.status];
   const now = k.status === 'confirmed' ? `<td class="num">${rankText(k.rank)}</td>` : `<td>${status || '<span class="muted">Not checked</span>'}</td>`;
   let change = '';
@@ -208,6 +239,26 @@ function lastFromSheet(history) {
   return key ? history[key].rank : null;
 }
 
+// ---------- Confirm ----------
+// A small yes/no window. With usage, it also shows how many SerpApi searches are left.
+function confirmAction({title, body, confirm, usage = false}) {
+  return new Promise(resolve => {
+    dlg.innerHTML = `<div class="dlghead"><h2 style="margin:0;font-size:20px">${esc(title)}</h2></div>
+      <div class="ev"><p style="margin:6px 0 0">${body}</p>${usage ? '<p class="note" id="usageLine">Checking your SerpApi balance...</p>' : ''}
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin:18px 0 14px">
+        <button class="btn" id="dlgNo">Cancel</button><button class="btn red" id="dlgYes">${esc(confirm)}</button></div></div>`;
+    const done = v => { dlg.close(); resolve(v); };
+    dlg.querySelector('#dlgNo').onclick = () => done(false);
+    dlg.querySelector('#dlgYes').onclick = () => done(true);
+    dlg.oncancel = () => resolve(false);
+    dlg.showModal();
+    if (usage) api('/api/usage').then(u => {
+      const line = dlg.querySelector('#usageLine');
+      if (line) line.textContent = u.searchesLeft == null ? 'SerpApi balance unavailable right now.' : `SerpApi searches left: ${u.searchesLeft.toLocaleString()}`;
+    }).catch(() => {});
+  });
+}
+
 // ---------- Evidence ----------
 async function showEvidence(jobId) {
   const {job, checks} = await api(`/api/jobs/${jobId}`);
@@ -216,6 +267,7 @@ async function showEvidence(jobId) {
     unresolved: 'Not recorded: the checks disagreed, so last month\'s number stays',
     recheck: `Waiting for a recheck at ${localTime(job.due_at)}`,
     needs_location: 'Waiting for a search location',
+    stopped: 'Stopped by the team; not recorded',
   }[job.status] || 'Waiting to be checked';
   dlg.innerHTML = `<div class="dlghead"><div><div class="lbl">${esc(job.geo)} · ${job.status === 'needs_location' ? 'search location not chosen yet' : `searched from ${esc((job.canonical || 'the whole US').replaceAll(',', ', '))}`}</div>
       <h2 style="margin:4px 0 0;font-size:20px">${esc(job.keyword)}</h2>

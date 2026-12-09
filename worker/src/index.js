@@ -153,6 +153,29 @@ async function startRun(env, id, body) {
   return json({id: run.id, jobs: ready.length, skipped: keywords.length - ready.length});
 }
 
+// Stop a client's open runs: keywords not yet checked are dropped (nothing was spent on them),
+// rechecks are cancelled, and checks already in flight finish and keep their result.
+async function stopRuns(env, id) {
+  const db = env.DB;
+  const open = `SELECT id FROM runs WHERE client_id = ? AND finished_at IS NULL AND stopped_at IS NULL`;
+  const [, dropped, cancelled] = await db.batch([
+    db.prepare(`UPDATE runs SET stopped_at = datetime('now') WHERE id IN (${open})`).bind(id),
+    db.prepare(`DELETE FROM jobs WHERE status IN ('queued', 'needs_location') AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.job_id = jobs.id)
+      AND run_id IN (SELECT id FROM runs WHERE client_id = ? AND finished_at IS NULL)`).bind(id),
+    db.prepare(`UPDATE jobs SET status = 'stopped', reason = 'Stopped by the team' WHERE status IN ('queued', 'recheck', 'needs_location')
+      AND run_id IN (SELECT id FROM runs WHERE client_id = ? AND finished_at IS NULL)`).bind(id),
+  ]);
+  return json({dropped: dropped.meta.changes, cancelled: cancelled.meta.changes});
+}
+
+// SerpApi's own account endpoint is free; it tells the team how many searches are left before a run.
+async function usage(env) {
+  const r = await fetch('https://serpapi.com/account.json?api_key=' + encodeURIComponent(env.SERPAPI_KEY));
+  if (!r.ok) return json({searchesLeft: null});
+  const a = await r.json();
+  return json({searchesLeft: a.total_searches_left ?? null});
+}
+
 async function getJob(env, id) {
   const job = await env.DB.prepare(`SELECT j.*, j.location AS canonical, k.keyword, k.geo FROM jobs j
     JOIN keywords k ON k.id = j.keyword_id WHERE j.id = ?`).bind(id).first();
@@ -199,9 +222,10 @@ async function api(request, env, ctx) {
     if (res.ok) ctx.waitUntil(processDue(env)); // start the first batch right away
     return res;
   }
+  if ((m = path.match(/^\/api\/clients\/(\d+)\/stop$/)) && method === 'POST') return stopRuns(env, Number(m[1]));
+  if (path === '/api/usage' && method === 'GET') return usage(env);
   if ((m = path.match(/^\/api\/clients\/(\d+)\/export$/)) && method === 'GET') return exportCsv(env, Number(m[1]), url.searchParams.get('month'));
   if ((m = path.match(/^\/api\/jobs\/(\d+)$/)) && method === 'GET') return getJob(env, Number(m[1]));
-  if (path === '/api/process' && method === 'POST') return json(await processDue(env));
   return fail('Not found', 404);
 }
 

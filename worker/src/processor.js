@@ -9,24 +9,32 @@ import {serpApiFetcher} from '../../engine/src/serpapi.js';
 
 const STALE_MINUTES = 20;
 const MAX_CHECKS = 3;
+const MAX_RUNNING = 16; // checks in flight at once, across every caller (cron and open pages)
 
 const sqlTime = ms => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
 
-// A run is finished once none of its jobs is waiting for a check.
+// A run is finished once none of its jobs is waiting for a check. A run younger than two minutes may
+// still be receiving its jobs, so it is left open until then.
 const closeFinishedRuns = db => db.prepare(`UPDATE runs SET finished_at = datetime('now') WHERE finished_at IS NULL
+  AND created_at < datetime('now', '-2 minutes')
   AND NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.run_id = runs.id AND jobs.status IN ('queued', 'running', 'recheck'))`).run();
 
 export async function processDue(env, {limit = Number(env.BATCH_SIZE || 8)} = {}) {
   const db = env.DB;
   // A worker can be stopped mid-check; put those jobs back in line. Their old claim is void.
-  await db.prepare(`UPDATE jobs SET status = 'queued' WHERE status = 'running' AND updated_at < datetime('now', ?)`)
+  await db.prepare(`UPDATE jobs SET status = CASE WHEN (SELECT stopped_at FROM runs WHERE runs.id = jobs.run_id) IS NULL
+      THEN 'queued' ELSE 'stopped' END WHERE status = 'running' AND updated_at < datetime('now', ?)`)
     .bind(`-${STALE_MINUTES} minutes`).run();
   await closeFinishedRuns(db);
+
+  const inFlight = (await db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'running'`).first()).n;
+  limit = Math.min(limit, MAX_RUNNING - inFlight);
+  if (limit <= 0) return {processed: 0, busy: true};
 
   const due = (await db.prepare(`
     SELECT j.id, j.previous, j.status, j.generation, j.location, k.keyword, c.domain, c.firm_name, r.recheck_minutes
     FROM jobs j JOIN keywords k ON k.id = j.keyword_id JOIN clients c ON c.id = k.client_id JOIN runs r ON r.id = j.run_id
-    WHERE j.status IN ('queued', 'recheck') AND j.due_at <= datetime('now')
+    WHERE j.status IN ('queued', 'recheck') AND j.due_at <= datetime('now') AND r.stopped_at IS NULL
     ORDER BY j.due_at, j.id LIMIT ?`).bind(limit).all()).results;
   if (!due.length) return {processed: 0};
 
@@ -71,8 +79,11 @@ async function settle(env, job, fetchPage) {
     // check in between failed; a check that never got a real result is simply retried a few minutes later.
     const retrySoon = Date.now() + Math.min(5, job.recheck_minutes) * 60000;
     const due = lastValid ? Math.max(retrySoon, Date.parse(lastValid.checked_at) + job.recheck_minutes * 60000) : retrySoon;
-    jobUpdate = db.prepare(`UPDATE jobs SET status = 'recheck', due_at = ?, reason = ?, map_rank = ?, updated_at = datetime('now')
-      WHERE id = ? AND generation = ? AND status = 'running'`).bind(sqlTime(due), outcome.reason, mapRank, job.id, job.generation);
+    // A run stopped while this check was in flight schedules no recheck.
+    jobUpdate = db.prepare(`UPDATE jobs SET due_at = ?, map_rank = ?, updated_at = datetime('now'),
+        status = CASE WHEN (SELECT stopped_at FROM runs WHERE runs.id = jobs.run_id) IS NULL THEN 'recheck' ELSE 'stopped' END,
+        reason = CASE WHEN (SELECT stopped_at FROM runs WHERE runs.id = jobs.run_id) IS NULL THEN ? ELSE 'Stopped by the team' END
+      WHERE id = ? AND generation = ? AND status = 'running'`).bind(sqlTime(due), mapRank, outcome.reason, job.id, job.generation);
   } else {
     jobUpdate = db.prepare(`UPDATE jobs SET status = ?, rank = ?, reason = ?, map_rank = ?, updated_at = datetime('now')
       WHERE id = ? AND generation = ? AND status = 'running'`)
