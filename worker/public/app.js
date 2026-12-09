@@ -170,7 +170,7 @@ function clientCard(c) {
 // ---------- One client ----------
 async function openClient(id) {
   const mine = view;
-  const data = await api(`/api/clients/${id}`);
+  const data = await api(`/api/clients/${id}?month=newest`);   // the month of the newest run, if there is one
   if (mine !== view) return;
   signout.hidden = false;
   // month: the month on screen. started/applied/inflight keep refreshes in order.

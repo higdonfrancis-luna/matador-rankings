@@ -13,6 +13,7 @@ const fail = (message, status = 400) => json({error: message}, status);
 const PENDING = `('queued', 'running', 'recheck')`;
 const MONTH = /^\d{4}-\d{2}$/;
 const NO_MONTH = '9999-99';   // sorts after every real month
+const sqlNow = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
 const chunks = (list, size) => Array.from({length: Math.ceil(list.length / size)}, (_, i) => list.slice(i * size, (i + 1) * size));
 const isDuplicate = e => /UNIQUE constraint failed/i.test(String(e?.message));
 
@@ -122,7 +123,7 @@ async function getClient(env, id, wanted) {
   const geos = (await db.prepare(`SELECT geo, status, canonical, note, candidates FROM geos WHERE client_id = ? ORDER BY geo`).bind(id).all())
     .results.map(g => ({...g, candidates: JSON.parse(g.candidates)}));
   // The month on screen: the one asked for, else the month of the newest run.
-  const newest = await db.prepare(`SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1`).bind(id).first();
+  const newest = await db.prepare(`SELECT month, recheck_minutes FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1`).bind(id).first();
   const month = MONTH.test(wanted || '') ? wanted : newest?.month ?? null;
   // A month can hold several runs (one per location, or a rerun). Each keyword shows its latest job that month,
   // except that a stopped job never hides an earlier result, and a job left waiting for a location that has since
@@ -135,13 +136,22 @@ async function getClient(env, id, wanted) {
       WHERE j2.keyword_id = k.id AND r2.month = ? AND NOT (j2.status = 'needs_location' AND g.status = 'ok')
       ORDER BY j2.status = 'stopped', j2.id DESC LIMIT 1)
     WHERE k.client_id = ? ORDER BY k.sheet_row`).bind(month ?? '', id).all()).results
-    .map(({history, previous, ...k}) => ({...k,
-      last: k.job_id ? previous : lastBefore(JSON.parse(history), month ?? NO_MONTH, ours.get(k.id))}));
+    .map(({history, ...k}) => ({...k, history: JSON.parse(history)}))
+    .map(k => ({...k, last: k.job_id ? k.previous : lastBefore(k.history, month ?? NO_MONTH, ours.get(k.id))}));
   // Work still open in other months, so it is never out of sight.
   const elsewhere = (await db.prepare(`SELECT r.month, SUM(j.status IN ('queued', 'running')) AS checking, SUM(j.status = 'recheck') AS rechecks
     FROM jobs j JOIN runs r ON r.id = j.run_id WHERE r.client_id = ? AND r.month != ? AND j.status IN ${PENDING}
     GROUP BY r.month ORDER BY r.month DESC`).bind(id, month ?? '').all()).results;
-  return json({client, geos, month, elsewhere, keywords, pace: PACE_PER_MINUTE});
+  const page = {client, geos, month, elsewhere, pace: PACE_PER_MINUTE};
+  if (wanted !== null) return json({...page, keywords: keywords.map(({history, previous, ...k}) => k)});
+
+  // A tab opened before pages could notice a new version asks without a month and reads the older shape
+  // (run, history, previous). It keeps getting those so it carries on working until it is refreshed.
+  // This branch can go once no such tab can still be open.
+  const active = elsewhere.length > 0 || keywords.some(k => ['queued', 'running', 'recheck'].includes(k.status));
+  const lastUpdate = keywords.map(k => k.updated_at).filter(Boolean).sort().at(-1) || sqlNow();
+  const run = month ? {month, active, recheck_minutes: newest.recheck_minutes, finished_at: active ? null : lastUpdate} : null;
+  return json({...page, run, keywords});
 }
 
 async function searchLocations(q) {
@@ -195,7 +205,7 @@ async function startRun(env, id, body) {
   const db = env.DB;
   const month = String(body.month || '');
   if (!MONTH.test(month)) return fail('Month must look like 2026-12');
-  const keywords = (await db.prepare(`SELECT k.id, k.geo, k.history, g.status AS geo_status, g.canonical,
+  const keywords = (await db.prepare(`SELECT k.id, k.geo, k.history, g.status AS geo_status,
       EXISTS (SELECT 1 FROM jobs o WHERE o.keyword_id = k.id AND o.status IN ${PENDING}) AS open,
       EXISTS (SELECT 1 FROM jobs o JOIN runs r ON r.id = o.run_id WHERE o.keyword_id = k.id AND o.status = 'needs_location'
         AND r.month = ? AND r.stopped_at IS NULL) AS waiting
@@ -208,19 +218,21 @@ async function startRun(env, id, body) {
     : 'These keywords are already waiting for their location to be confirmed');
   const minutes = Number(env.RECHECK_DELAY_MINUTES) > 0 ? Number(env.RECHECK_DELAY_MINUTES) : 180;
   const ours = await confirmedBefore(db, id, month);
-  const jobs = ready.map(k => {
-    const located = k.geo_status === 'ok';
-    return {k: k.id, p: lastBefore(JSON.parse(k.history), month, ours.get(k.id)), s: located ? 'queued' : 'needs_location',
-      r: located ? null : 'Choose a search location first', l: located ? k.canonical : null};
-  });
-  // One transaction: the run and all of its jobs, or nothing. Inside it, the newest run is this one.
+  const jobs = ready.map(k => ({k: k.id, p: lastBefore(JSON.parse(k.history), month, ours.get(k.id))}));
+  // One transaction: the run and all of its jobs, or nothing. Inside it, the newest run is this one, and each
+  // job takes its location from the location list as it stands at that moment, so a location confirmed
+  // while this request was being prepared is never missed.
   let res;
   try {
     res = await db.batch([
       db.prepare(`INSERT INTO runs (client_id, month, recheck_minutes) VALUES (?,?,?) RETURNING id`).bind(id, month, minutes),
       ...chunks(jobs, 200).map(part => db.prepare(`INSERT INTO jobs (run_id, keyword_id, previous, status, reason, location)
-        SELECT (SELECT MAX(id) FROM runs), json_extract(value, '$.k'), json_extract(value, '$.p'), json_extract(value, '$.s'),
-          json_extract(value, '$.r'), json_extract(value, '$.l') FROM json_each(?)`).bind(JSON.stringify(part))),
+        SELECT (SELECT MAX(id) FROM runs), k.id, json_extract(value, '$.p'),
+          CASE WHEN g.status = 'ok' THEN 'queued' ELSE 'needs_location' END,
+          CASE WHEN g.status = 'ok' THEN NULL ELSE 'Choose a search location first' END,
+          CASE WHEN g.status = 'ok' THEN g.canonical END
+        FROM json_each(?) JOIN keywords k ON k.id = json_extract(value, '$.k')
+          JOIN geos g ON g.client_id = k.client_id AND g.geo = k.geo`).bind(JSON.stringify(part))),
     ]);
   } catch (e) {
     // A second click raced this one; the database allows one open job per keyword.

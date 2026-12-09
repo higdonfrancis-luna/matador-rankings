@@ -39,11 +39,11 @@ function provider(request, search) {
   throw new Error('Unexpected outbound request: ' + url.pathname);
 }
 
-async function asset(request) {
+async function asset(request, root) {
   const { pathname } = new URL(request.url);
   const path = pathname === '/' ? '/index.html' : pathname;
-  const file = new URL('.' + path, publicRoot);
-  if (!file.href.startsWith(publicRoot.href)) return new Response(null, { status: 404 });
+  const file = new URL('.' + path, root);
+  if (!file.href.startsWith(root.href)) return new Response(null, { status: 404 });
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', svg: 'image/svg+xml' };
   const type = types[file.pathname.split('.').pop()];
   if (!type) return new Response(null, { status: 404 });
@@ -54,7 +54,9 @@ async function asset(request) {
   }
 }
 
-export async function startApp({ search = () => Response.json({ organic_results: [{ link: 'https://example.test/firm' }] }) } = {}) {
+// screens: a folder of page files to serve in place of the current ones, for testing an older build of the page.
+export async function startApp({ search = () => Response.json({ organic_results: [{ link: 'https://example.test/firm' }] }),
+  screens = publicRoot } = {}) {
   const bundle = await build({
     entryPoints: [fileURLToPath(new URL('src/index.js', workerRoot))],
     format: 'esm', bundle: true, write: false, external: ['node:*'],
@@ -64,7 +66,7 @@ export async function startApp({ search = () => Response.json({ organic_results:
     compatibilityDate: '2026-11-01', cf: false, d1Databases: ['DB'],
     // A real cron tick keeps working for most of a minute; tests use a short one.
     bindings: { TEAM_PASSWORD: password, SESSION_SECRET: 'fixture-secret', SERPAPI_KEY: 'fixture-key', TICK_BUDGET_MS: '300' },
-    serviceBindings: { ASSETS: asset }, outboundService: request => provider(request, search),
+    serviceBindings: { ASSETS: request => asset(request, screens) }, outboundService: request => provider(request, search),
   }));
   try {
     const db = await runtime.getD1Database('DB');
