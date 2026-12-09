@@ -102,6 +102,13 @@ async function createClient(env, body) {
   return json({id: res[0].results[0].id, keywords: sheet.keywords.length, months: sheet.months.length});
 }
 
+// What a sheet holds, without saving anything: used to review many sheets before adding them.
+function previewSheet(body) {
+  let sheet;
+  try { sheet = importSheet(String(body.csv || '')); } catch (e) { return fail(`Could not read the sheet: ${e.message}`); }
+  return json({keywords: sheet.keywords.length, locations: new Set(sheet.keywords.map(k => k.geo)).size, domain: sheet.domain || ''});
+}
+
 async function listClients(env) {
   const rows = (await env.DB.prepare(`
     SELECT c.id, c.name, c.domain,
@@ -326,6 +333,7 @@ async function api(request, env, ctx) {
   let m;
   if (path === '/api/clients' && method === 'GET') return listClients(env);
   if (path === '/api/clients' && method === 'POST') return createClient(env, body);
+  if (path === '/api/clients/preview' && method === 'POST') return previewSheet(body);
   if ((m = path.match(/^\/api\/clients\/(\d+)$/)) && method === 'GET') return getClient(env, Number(m[1]), url.searchParams.get('month'));
   if ((m = path.match(/^\/api\/clients\/(\d+)\/geos$/)) && method === 'PUT') return setGeo(env, Number(m[1]), body);
   if ((m = path.match(/^\/api\/clients\/(\d+)\/runs$/)) && method === 'POST') return startRun(env, Number(m[1]), body);
