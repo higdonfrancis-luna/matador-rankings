@@ -50,7 +50,7 @@ test('a lookup with zero matches cannot save the previous lookup’s location', 
 
   await input.fill('No matching town');
   await finder.getByRole('button', { name: 'Find', exact: true }).click();
-  await finder.getByText(/no place matching|no match|no results/i).waitFor();
+  await finder.getByRole('status').filter({ hasText: /no place matching|no match|no results/i }).waitFor();
   assert.ok(!(await use.isEnabled()) || !(await pick.inputValue()),
     'Use this is active with a stale location selected');
   const record = await app.db.prepare('SELECT status, canonical FROM geos WHERE client_id = ?').bind(id).first();
