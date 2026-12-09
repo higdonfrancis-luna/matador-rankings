@@ -149,7 +149,10 @@ async function getClient(env, id, wanted) {
   const elsewhere = (await db.prepare(`SELECT r.month, SUM(j.status IN ('queued', 'running')) AS checking, SUM(j.status = 'recheck') AS rechecks
     FROM jobs j JOIN runs r ON r.id = j.run_id WHERE r.client_id = ? AND r.month != ? AND j.status IN ${PENDING}
     GROUP BY r.month ORDER BY r.month DESC`).bind(id, month ?? '').all()).results;
-  const page = {client, geos, month, elsewhere, pace: PACE_PER_MINUTE};
+  // Searches that were already under way when the team pressed Stop; they finish and then the run is over.
+  const stopping = await db.prepare(`SELECT COUNT(*) AS n FROM jobs j JOIN runs r ON r.id = j.run_id
+    WHERE r.client_id = ? AND r.stopped_at IS NOT NULL AND j.status = 'running'`).bind(id).first('n');
+  const page = {client, geos, month, elsewhere, stopping, pace: PACE_PER_MINUTE};
   if (wanted !== null) return json({...page, keywords: keywords.map(({history, previous, ...k}) => k)});
 
   // A tab opened before pages could notice a new version asks without a month and reads the older shape

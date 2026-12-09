@@ -427,7 +427,9 @@ function paint() {
 
   paintLocations();
   paintProgress(s);
-  $('stopBtn').hidden = !(s.checking || s.recheck || c.data.elsewhere.length);
+  // Once a stop has taken effect there is nothing left to stop: only searches already under way remain.
+  const stoppable = s.queued + s.recheck + s.running - c.data.stopping > 0 || c.data.elsewhere.length > 0;
+  $('stopBtn').hidden = !stoppable;
 
   const tiles = $('tiles');
   tiles.hidden = !s.total;
@@ -445,8 +447,12 @@ function paintProgress(s) {
   const m = esc(monthName(c.month));
   const pct = s.outOf ? Math.round(s.done / s.outOf * 100) : 0;
   let line;
+  const finishing = c.data.stopping;
   if (!s.total) line = `No checks yet for ${m}.`;
-  else if (s.checking) {
+  else if (finishing && !s.queued) {
+    line = `Stopped. ${m}: ${s.done} of ${s.outOf} done. ${plural(finishing, 'search', 'searches')} already under way `
+      + `${finishing === 1 ? 'is' : 'are'} finishing; nothing new will start.`;
+  } else if (s.checking) {
     const mins = Math.max(1, Math.ceil(s.checking / c.data.pace));
     line = `Checking ${m}: ${s.done} of ${s.outOf} done. About ${plural(mins, 'minute')} left.`;
   } else if (s.recheck) {
@@ -659,7 +665,10 @@ async function stopChecks() {
     const r = await api(`/api/clients/${c.id}/stop`, {method: 'POST'});
     if (cur !== c) return;
     await reload();
-    setText('runMsg', `Stopped. ${plural(r.dropped, 'keyword')} not started, ${plural(r.cancelled, 'recheck')} cancelled.`);
+    // A second press finds nothing left to stop; the first message, with the real counts, stays.
+    if (r.dropped || r.cancelled || !$('runMsg').textContent.startsWith('Stopped.')) {
+      setText('runMsg', `Stopped. ${plural(r.dropped, 'keyword')} not started, ${plural(r.cancelled, 'recheck')} cancelled.`);
+    }
   } catch (err) {
     if (!(err instanceof SignedOut)) setText('runMsg', err.message);
   }

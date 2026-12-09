@@ -228,3 +228,35 @@ test('when a new version is deployed, the open page offers a refresh and picks i
   await page.getByRole('heading', { name: 'Version fixture', exact: true }).waitFor();
   assert.equal(await notice.isVisible(), false);
 });
+
+test('after Stop the page says it stopped, counts what was dropped, and shows only the searches still finishing', { timeout: 30000 }, async t => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const slow = await startApp({ async search() { entered.resolve(); await release.promise; return fourth(); } });
+  t.after(async () => { release.resolve(); await slow.dispose(); });
+  const rows = Array.from({ length: 20 }, (_, i) => 'USA,,keyword ' + i + ',4,keep');
+  const { id } = await (await slow.addClient('Stop fixture', rows)).json();
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  await context.route(url => url.origin !== slow.url, route => route.abort());
+  await page.goto(slow.url + '/#/client/' + id);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel('Month').fill('2026-12');
+  await page.getByRole('button', { name: 'Run checks', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Run checks', exact: true }).click();
+  await page.getByText('Started 20 keywords').waitFor();
+  const tick = slow.tick();
+  await entered.promise;
+  const inFlight = await slow.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE status = 'running'").first('n');
+  await page.getByRole('button', { name: 'Stop checks', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Stop checks' }).click();
+  await page.getByText(`Stopped. ${20 - inFlight} keywords not started, 0 rechecks cancelled.`).waitFor();
+  await page.getByText(new RegExp(`^Stopped\\. December 2026: 0 of ${inFlight} done\\. ${inFlight} searches already under way are finishing; nothing new will start\\.`)).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Stop checks', exact: true }).isVisible(), false, 'nothing is left to stop');
+  release.resolve();
+  await tick;
+  await page.getByText(`December 2026: ${inFlight} of ${inFlight} done`).waitFor({ timeout: 15000 });
+});
