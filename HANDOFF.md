@@ -1,91 +1,136 @@
 # Matador Rankings: handoff
 
-Clickable prototype of a Rankings product for Matador Solutions (SEO for personal injury law firms). It replaces the 40 to 50 CSV rank sheets Matador's team runs every week with a review desk: checks run on a schedule, and the analyst only looks at what moved, with the evidence behind it.
+Updated December 9, 2026. This replaces the December 4 handoff, which described only the clickable prototype.
 
-## Where we left off (Dec 4, 2026)
+**This repository is public.** Anyone can read everything in it. Never commit client names, keywords, rank results, people's names, costs, keys, passwords or database ids. Those live in Adam's private project notes.
 
-- The walkthrough link (see Hosting) went to Nick. Waiting on feedback from Nick and the team before changing anything.
-- After that: stop adding features and show it to Eduardo. Ask him to bring three keywords his extension reported as "50+" and walk through what he would need to see before calling the client.
-- All of this is on `main` (merged from `handoff-three-changes` on Dec 4, 2026, with Adam's OK). Start new work from `main`.
+## 1. What this is
 
-## Background
+Matador Rankings is a web app for Matador Solutions, an SEO agency for personal injury law firms. It checks where each client ranks on Google for every keyword in their rank sheet, searching from the city or ZIP in the sheet's GEO column, and writes the results back in the sheet's own layout.
 
-- Matador's technical SEO lead, Eduardo, built a Chrome extension that reads CSV rank sheets, sends keywords to the Serper.dev API and compares them with last month. It reports good rankings as "50+".
-- Likely causes: no location set on the API calls (PI firms rank locally), result depth (Google dropped `num=100` in 2025, so a call returns about 10 results), loose URL matching, and mixing map pack with organic.
-- Approach: Google Search Console API as the free, first-party trend source, plus one SERP API (Serper or DataForSEO) with city, device and depth set on every call. No VPN or self-scraping.
+It replaces manual rank checks and an older Chrome extension that used the Serper API and kept recording false "50" (not ranking) results.
 
-## Files
+Adam is building it for Matador. Explain things in plain language, lead with the conclusion, keep it short and upbeat.
 
-- `index.html`: the whole prototype. One self-contained page, vanilla JS, simulated data, review progress and added clients in localStorage.
-- `assets/matador-logo-white.png`: Matador's white logo (from https://leads.matadorsolutions.net/assets/matador-logo-white.png).
-- `walkthrough.html`: the page to share. A narrated video of the prototype (about four minutes, voiceover, no captions) and a button to the clickable demo.
-- `media/matador-rankings-walkthrough.mp4` and `media/walkthrough-poster.jpg`: the video and its opening frame. The video was recorded from `index.html`, so it goes out of date if the screens it shows change.
-- `_headers`: asks search engines not to list the site (`X-Robots-Tag: noindex`).
-- `video/`: the tools and voice clips that made the video, so it can be remade after a screen or a line changes (see Remaking the video).
-- `tests/`: automated checks of the demo in a headless browser (Playwright). `bash tests/run.sh` runs them all; all 119 passed on Dec 4, 2026.
+## 2. Where things stand (December 9, 2026)
 
-## Hosting
+- **Live and working** at https://matador-rankings-worker.adam-d1a.workers.dev (build `4cafc0f`, the merge of PR #9).
+- **Matador's team has started testing it** on a real client.
+- **Handed over in part:** Matador has a how-to page and a draft PDF user guide (see section 9). The full handover waits on Matador's remaining sheets and their own SerpApi key.
+- Day by day notes: [docs/sessions/](docs/sessions/).
 
-- Netlify project `matador-rankings` (team LUNAPhone, site ID `5134ac08-da0d-4b2b-ab33-466a70065196`). Not linked to GitHub, no build step.
-- Share link: https://matador-rankings.netlify.app/walkthrough (the video page). The demo on its own: https://matador-rankings.netlify.app/
-- Live site: deployed Dec 4, 2026 from commit 86edf51. Later commits only changed files that are not on the site (these notes, `tests/`, `video/`).
-- The GitHub repo is public (checked Dec 4, 2026), so anyone can read everything in it, these notes included.
-- To publish a change, commit and push first, then deploy a zip of the committed site files only, so `HANDOFF.md` (internal notes) stays off the site:
-  - `git archive --format=zip -o site.zip HEAD index.html assets walkthrough.html media _headers`
-  - POST `site.zip` to `https://api.netlify.com/api/v1/sites/<site ID>/deploys` with `Content-Type: application/zip`
+## 3. What was decided, and the evidence
 
-## Remaking the video
+**Why the old tool recorded false 50s.** Not a code bug. The same keyword on Serper came back #3, #21, #39, #3 within minutes. One search per keyword on an unstable source will sometimes land on a bad one.
 
-The voice is 29 short clips in `video/clips/`, one per line of `video/narration.json`. Each `step('id', ...)` in `video/record.js` plays one clip and does the clicks that go with it.
+**Provider: SerpApi.** Tested live on December 8 against Serper and DataForSEO.
+- SerpApi: most consistent, real result links, normally 1 to 2 seconds a search.
+- Serper: swings wildly (above).
+- DataForSEO: returned Google forwarding links (`google.com/goto`) instead of real addresses, plus spam results. Rejected.
 
-1. Only if the words change: edit `video/narration.json`, then run `python3 video/voice.py <id>,<id>` (or `all`). It needs OpenAI API access and checks each new clip by transcribing it back. The narration never names the client, so the name is not sent to the voice service.
-2. Run `node video/record.js` (about 4 minutes, it plays in real time), then `python3 video/finish.py`. Both write to `video/work/`, which git ignores.
-3. Watch `video/work/matador-rankings-walkthrough.mp4`, copy it and `video/work/walkthrough-poster.jpg` into `media/`, commit, and redeploy (see Hosting).
+**No cached results.** Every live search sends `no_cache=true` to SerpApi (`engine/src/engine.js`, called with `fresh: true` from `worker/src/processor.js`), so SerpApi's cache never applies.
 
-`record.js` and `finish.py` repeat the steps that made the current video, moved into the repo. They have not been run end to end from here yet, so check the first video they make closely.
+**Facts about Google that shape the design.**
+- Google has ignored the "100 results" setting since September 2025. It serves 10 results a page.
+- Over 5 pages it serves only about 41 to 48 unique results, not 50.
+- It sometimes hides the real link behind `google.com/goto`; the displayed link is used as a fallback.
 
-## Brand
+**Three outcomes for every check.**
+- `found`: the client's site at position 1 to 50.
+- `absent`: checked all the way through and not there. Recorded as 50.
+- `incomplete`: something interrupted the search. Never recorded, never counted.
 
-Match leads.matadorsolutions.net and Matador AI Visibility:
-- Black top bar with the white logo and a "RANKINGS" product label, All Firms dropdown and Sign Out on the right
-- Page `#F5F5F4`, white cards with `#E5E5E5` borders, red `#C62828`, text `#111` / `#555`
-- DM Sans, tab row with a red underline on the active tab, red segmented toggles, uppercase stat labels
-- Full color allowed in charts and status badges, as on the Leads site
+**The double-check rule** (`engine/src/confirm.js`).
+- A result needs a second check when it drops more than 10 places, falls out of the top 3, falls off page one, or disappears. Gains and small moves are recorded at once.
+- The second check runs 180 minutes later.
+- Two checks agree when they are within 3 positions. The recorded rank is their rounded average. An absence only agrees with another absence.
+- A shallow "not found" cannot vote about a deeper rank (seeing 43 results proves nothing about #48).
+- If the checks still disagree after 3 real results (or 5 attempts), the keyword is marked "Results unstable", nothing is recorded and last month's number stays.
 
-## What is built
+**What a run compares against.** The last confirmed rank from before the run's month: the sheet's or the tool's own, whichever is newer (`lastBefore` in `worker/src/index.js`). A second run in the same month does not compare against the first, so a confirmed drop is double checked again on every rerun that month. A change was offered on December 9 and not approved yet.
 
-- Tabs: Weekly review, Clients, Run history, Client reports
-- Weekly review: stat tiles, review queue (All / Drops / Gains / Check issues) on the left, evidence panel on the right that updates per click
-- Evidence panel: result-state message, check depth (for example "Requested 20, provider returned 10, no match."), last week's URL beside this week's URL, Search Console labeled as a trend (supports a finding, cannot confirm one search), six-week history, what Google showed, analyst note, Mark reviewed, and one red action that follows the result state
-- Three result states: Check failed (unknown), Not found in checked depth, Found at #X
-- Red action by result state: Check failed gets Retry check, Not found gets Check deeper, Found gets Add to client report. Queue rows show how far each check got, for example "10 of 20 returned"
-- Retry check on the failed item (Brennan Lakeside) returns #7, unchanged
-- Check deeper on the not-found item (Delgado): its check asked for 20 and the provider returned 10. Checking the top 50 finds /motorcycle-accidents/ at #19, down 3
-- Clients: firm cards, eight keywords per firm with sparklines, Organic / Map pack toggle
-- Add client (button on the Clients tab, opens `#add`), in three steps with a running summary beside them:
-  1. The firm: name, website, and the city to search from, plus Connect Search Console (simulated; it needs the website first, and changing the website disconnects it)
-  2. Keywords to track: type them one per line, upload the weekly rank sheet as a CSV (reads the keyword, device and type columns and skips duplicates), or Try a sample sheet. Each keyword has Device (Desktop and mobile, Desktop, Mobile) and Results (Organic, Map pack, Organic and map pack); weekly checks per keyword = devices x result types
-  3. Schedule: weekly, Mondays at 6:00 AM CT, first check Monday, Dec 7, 2026
-  - The summary adds up weekly checks, the simulated weekly cost (checks x 2 pages x rate per page) and the next run's new total, and lists what is still missing before Save client turns on
-  - After Save client: back on Clients with a confirmation, and the new firm's card shows "First check Dec 7" with its keywords "Waiting for first check". It joins the All Firms dropdown, Weekly review says it has no checks yet, and Run history's next run counts its checks ("includes 1 new client")
-- Run history: checks, pages, retries, simulated estimate (before the run) vs. simulated actual (after, retries and deeper checks included), the next run's estimate, editable rate per page of 10 results. The Weekly review cost tile shows this run's actual with the estimate under it. Retry check and Check deeper add their pages to this week's actual
-- Client reports: the exact text a client reads, with Copy
-- Six fictional PI firms in Chicago suburbs. Wording states observations only; the analyst writes the "why" in their own words.
+## 4. How it is built
 
-## Three changes (built)
+**Engine** (`engine/`, plain JavaScript, no dependencies).
+- `csv.js`, `importer.js`: read a rank sheet CSV and write it back unchanged apart from the checked month.
+- `locations.js`: turns a sheet GEO into a Google location. Unclear places are flagged for a person, never guessed.
+- `engine.js`: checks one keyword, up to 5 pages, and detects the client in the map pack on page one.
+- `serpapi.js`: the SerpApi call. Waits up to 105 seconds. A timed-out search is not retried (it may still be billed).
+- `confirm.js`: the double-check rule.
 
-1. **Action matches the result state**
-   - Timeout: **Retry check**
-   - Completed search, no match: **Check deeper**
-   - Match found: **Add to client report**
-2. **Show how far the check got.** Example: "Requested 20, provider returned 10, no match." Show it in the evidence panel and the queue.
-3. **Cost shows estimated vs. actual.** Estimated spend before a run, actual charge after, retries included. Pricing varies by depth and processing mode (DataForSEO lets one task request multiple pages), so keep a rate input and label all numbers as simulated.
+**App** (`worker/`, one Cloudflare Worker with static pages and a D1 database).
+- `src/index.js`: sign-in and all API routes.
+- `src/processor.js`: does the checking. Runs only from the every-minute cron trigger, never from a page request.
+- `src/auth.js`: one shared team password, a signed cookie that lasts 30 days.
+- `public/index.html`, `public/app.js`: the screens.
 
-## Working rules
+**How checks run.**
+- A run creates one job per keyword. A pool of 6 workers claims due jobs for the first 45 seconds of each minute, at most 12 in flight across overlapping minutes and 60 jobs per tick.
+- Each claim bumps the job's `generation`, and a result is only written if the generation still matches, so an abandoned worker can never vote twice.
+- A claim that has not been updated for 16 minutes is reclaimed.
+- If SerpApi refuses a search (HTTP 429), the keyword goes back in line for 5 minutes and no attempt is used up.
 
-- Confirm the exact change with Adam before building anything, then ask to continue.
-- Keep updates to Adam short and in plain language: what changed and why, not how it was built.
-- Be surgical: do not delete or override code unless certain it must go. Leave no dead code; when removing a feature, remove all of it.
-- No em dashes anywhere.
-- Commit to GitHub with descriptive messages; no manual uploads.
-- Keep this repo separate from other Matador repos (AI Visibility, matador-callrail-worker).
+**Data model** (migrations `0001` to `0005` in `worker/migrations/`).
+- `clients`, `geos`, `keywords`, `runs`, `jobs` (one per keyword per run), `checks` (the proof for each search).
+- Job status is one of `queued`, `running`, `recheck`, `confirmed`, `unresolved`, `needs_location`, `stopped`.
+
+**Rules built into the server that are easy to break by accident.**
+- A run must name its keyword ids. A request without them gets HTTP 409 ("This page is out of date. Refresh it").
+- Adding a client, starting a run and saving a location are each a single database transaction.
+- A job takes its location from the location list inside the same transaction that creates it.
+- Confirming a location releases waiting keywords only for the client's newest calendar month.
+- Export fills every month up to the one requested with the latest confirmed rank.
+- Every API reply carries `X-App-Version`. An open page that sees a new value shows a "new version" notice.
+- A request for a client without `?month=` gets the older response shape, for pages from an older build. That branch and its fixture (`tests/worker/fixtures/screens-bdb8fd9`) can be removed once no old tab can still be open.
+
+## 5. Tests and how a change goes live
+
+- **Run the tests:**
+  - `(cd engine && npm test)` (27 engine tests, all passing on December 9)
+  - `npm ci --prefix worker && npm exec --prefix worker -- playwright install chromium`
+  - `node --test tests/worker/*.test.mjs` (the real app locally, with a stand-in for SerpApi; spends no searches)
+- **The harness** is `tests/worker/local-app.mjs`. Test data must be made up.
+- **Deploys happen only through GitHub.** A push to `main` that touches `worker/`, `engine/`, `tests/` or the workflow runs all the tests, applies database migrations, then deploys (`.github/workflows/deploy-rankings-worker.yml`). A pull request runs the tests only. Changes to `docs/` or this file do not deploy anything. Never deploy by hand.
+- Worker secrets are set by Adam in Cloudflare: `SERPAPI_KEY`, `TEAM_PASSWORD`, `SESSION_SECRET`. The deploy uses the GitHub secret `CLOUDFLARE_API_TOKEN`.
+
+## 6. Not verified, and known rough edges
+
+- **Not measured:** speed on a big run.
+- **Not exercised on the live site:** a real multi-file bulk import, a schedule actually firing, SerpApi throttling.
+- **Never explained:** a one-time "Something went wrong on our side" error when confirming a location on a client with no runs. Not reproducible; server logging is on.
+- **Map rankings are not built.** The app only shows whether the client is in the three-business map pack on page one.
+- About 15 seconds of each minute are idle (the claim window closes at second 45).
+- Changing the team password does not sign anyone out. Changing `SESSION_SECRET` does.
+
+## 7. Open items
+
+1. Adam to approve the PDF user guide before it goes to Matador.
+2. Decide on the same-month rerun change (section 3).
+3. Waiting on Matador: the remaining rank sheets, a SerpApi key on their own account, and how map rankings should be measured.
+4. When the sheets arrive: import them with Add many clients, then confirm flagged locations.
+5. A real speed test on one full client, once Adam approves the searches.
+6. Map rankings, once a method is chosen.
+7. Later, if wanted: a monthly search cap for schedules, SerpApi's async mode, removing the older-page compatibility branch, cleaning the prototype out of the repo root.
+
+## 8. Working rules
+
+- Propose a change and wait for Adam's clear yes before building, deploying or changing anything.
+- Flag problems; do not fix things that were not asked for.
+- Be surgical: do not delete or override code unless certain it must go. Leave no dead code.
+- Plain language, concise, upbeat. No em dashes anywhere.
+- Claude never types, sets or reads passwords or API keys.
+- Changes go through pull requests. A second reviewer (ChatGPT, via Adam) usually reviews them. Merge only when Adam says so.
+- Keep this repo separate from other Matador repos.
+
+## 9. Material for Matador
+
+- **How-to page:** [docs/howto-page/](docs/howto-page/). Hosted on Netlify from Adam's account (https://jazzy-empanada-a35ebb.netlify.app, to be renamed `matador-rankings-guide`). To update it, zip `index.html` with the logo and drag the zip onto the site's Deploys page. Claude's workspace cannot upload to Netlify.
+- **PDF user guide:** [docs/user-guide/](docs/user-guide/), with its source and rebuild steps.
+
+## 10. The December 4 prototype (still in the repo root)
+
+Before the real app, a clickable prototype with simulated data was built and shown to Matador. It is separate from the live app.
+
+- `index.html` (the prototype), `assets/`, `walkthrough.html` (a narrated video page), `media/` (the video), `_headers` (asks search engines not to list the site), `video/` (tools that made the video), `tests/*.js` and `tests/run.sh` (its browser tests).
+- Hosted on the Netlify project `matador-rankings`: https://matador-rankings.netlify.app/walkthrough. To republish, deploy a zip of only the site files: `git archive --format=zip -o site.zip HEAD index.html assets walkthrough.html media _headers`, then upload it to that Netlify project.
+- To remake the video: edit `video/narration.json` if the words change and run `python3 video/voice.py <ids>`, then `node video/record.js` and `python3 video/finish.py`, and copy the results from `video/work/` into `media/`.
