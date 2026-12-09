@@ -78,6 +78,11 @@ test('"Last" is last month\'s confirmed rank, even after a rerun in the same mon
   assert.equal((await app.api('POST', endpoint + '/runs', { month: '2027-01' })).ok, true);
   assert.equal(await previous('2027-01'), 5, 'a rerun in January still compares with December, not with itself');
 
+  // A rerun that is stopped before it settles must not hide January's confirmed result.
+  await app.db.prepare(`UPDATE jobs SET status = 'stopped' WHERE id = (SELECT MAX(id) FROM jobs)`).run();
+  const january = await (await app.api('GET', endpoint + '?month=2027-01')).json();
+  assert.deepEqual(january.keywords.map(k => [k.status, k.rank]), [['confirmed', 5]]);
+
   const december = await (await app.api('GET', endpoint + '?month=2026-12')).json();
   assert.equal(december.month, '2026-12');
   assert.deepEqual(december.keywords.map(k => [k.status, k.rank, k.last]), [['confirmed', 5, 9]]);

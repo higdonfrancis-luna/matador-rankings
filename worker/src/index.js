@@ -125,12 +125,12 @@ async function getClient(env, id, wanted) {
   const newest = await db.prepare(`SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1`).bind(id).first();
   const month = MONTH.test(wanted || '') ? wanted : newest?.month ?? null;
   // A month can hold several runs (one per location, or a rerun). Each keyword shows its latest job that month,
-  // and the page works out what is still in progress from those jobs.
+  // except that a stopped job never hides an earlier result; the page works out what is in progress from those jobs.
   const ours = await confirmedBefore(db, id, month ?? NO_MONTH);
   const keywords = (await db.prepare(`
     SELECT k.id, k.geo, k.keyword, k.history, j.id AS job_id, j.status, j.rank, j.previous, j.reason, j.map_rank, j.due_at, j.updated_at
-    FROM keywords k LEFT JOIN jobs j ON j.id = (SELECT MAX(j2.id) FROM jobs j2 JOIN runs r2 ON r2.id = j2.run_id
-      WHERE j2.keyword_id = k.id AND r2.month = ?)
+    FROM keywords k LEFT JOIN jobs j ON j.id = (SELECT j2.id FROM jobs j2 JOIN runs r2 ON r2.id = j2.run_id
+      WHERE j2.keyword_id = k.id AND r2.month = ? ORDER BY j2.status = 'stopped', j2.id DESC LIMIT 1)
     WHERE k.client_id = ? ORDER BY k.sheet_row`).bind(month ?? '', id).all()).results
     .map(({history, previous, ...k}) => ({...k,
       last: k.job_id ? previous : lastBefore(JSON.parse(history), month ?? NO_MONTH, ours.get(k.id))}));
