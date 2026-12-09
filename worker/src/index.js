@@ -176,11 +176,12 @@ async function setGeo(env, id, body) {
   const match = known.find(l => l.canonical_name.toLowerCase() === canonical.toLowerCase());
   if (!match) return fail(`Google has no location called "${canonical}". Use Find and choose one from the list.`);
 
-  // This month's keywords that were waiting on this location can be checked now: for each keyword its newest
-  // waiting job is queued, unless the keyword is already being checked. Older months and stopped runs stay as they are.
+  // Keywords waiting on this location in the client's newest reporting month can be checked now: for each keyword
+  // its newest waiting job is queued, unless the keyword is already being checked. Earlier months (even if their run
+  // was started more recently) and stopped runs stay as they are.
   const waiting = `SELECT j.id FROM jobs j JOIN keywords k ON k.id = j.keyword_id JOIN runs r ON r.id = j.run_id
     WHERE j.status = 'needs_location' AND k.client_id = ? AND k.geo = ? AND r.stopped_at IS NULL
-      AND r.month = (SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1)
+      AND r.month = (SELECT MAX(month) FROM runs WHERE client_id = ?)
       AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.keyword_id = j.keyword_id AND o.status IN ${PENDING})
       AND j.id = (SELECT MAX(n.id) FROM jobs n JOIN runs rn ON rn.id = n.run_id
         WHERE n.keyword_id = j.keyword_id AND n.status = 'needs_location' AND rn.stopped_at IS NULL AND rn.month = r.month)`;
@@ -194,7 +195,7 @@ async function setGeo(env, id, body) {
     db.prepare(`DELETE FROM jobs WHERE status = 'needs_location' AND id IN (
       SELECT j.id FROM jobs j JOIN keywords k ON k.id = j.keyword_id JOIN runs r ON r.id = j.run_id
       WHERE k.client_id = ? AND k.geo = ? AND r.stopped_at IS NULL
-        AND r.month = (SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1))`).bind(id, geo, id),
+        AND r.month = (SELECT MAX(month) FROM runs WHERE client_id = ?))`).bind(id, geo, id),
     db.prepare(`UPDATE geos SET status = 'ok', canonical = ?, note = 'Chosen by the team' WHERE client_id = ? AND geo = ?`)
       .bind(match.canonical_name, id, geo),
   ]);
