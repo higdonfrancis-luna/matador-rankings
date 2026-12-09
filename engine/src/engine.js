@@ -69,14 +69,16 @@ export async function checkKeyword({keyword, location, domain, firmName = '', fe
     ...extra,
   });
 
+  // A Canadian location is searched on Google Canada, as someone there would see it; everything else on google.com.
+  const canada = /,Canada$/.test(location || '');
   let start = 0;
   const endOfResults = () => unresolved
     ? finish('incomplete', {reason: `${unresolved} unidentified result(s) before Google ran out of results`})
     : finish('absent', {reason: `Not in the ${ordered.length} results Google served`});
 
   for (let p = 0; p < maxPages; p++) {
-    const params = {engine: 'google', q: keyword, google_domain: 'google.com', gl: 'us', hl: 'en',
-      device: 'desktop', start};
+    const params = {engine: 'google', q: keyword, google_domain: canada ? 'google.ca' : 'google.com', gl: canada ? 'ca' : 'us',
+      hl: 'en', device: 'desktop', start};
     if (location) params.location = location;
     if (fresh) params.no_cache = 'true';
 

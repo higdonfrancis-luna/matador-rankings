@@ -71,6 +71,11 @@ const fakeLookup = async q => ({
   'saint paul': [{name: 'Saint Paul', canonical_name: 'Saint Paul,Minnesota,United States', country_code: 'US'}],
   fargo: [{name: 'Fargo', canonical_name: 'Fargo,North Dakota,United States', country_code: 'US'}],
   duluth: [{name: 'Duluth', canonical_name: 'Duluth,Minnesota,United States', country_code: 'US'}],
+  burnaby: [{name: 'Burnaby', canonical_name: 'Burnaby,British Columbia,Canada', country_code: 'CA'}],
+  coquitlam: [{name: 'Coquitlam', canonical_name: 'Coquitlam,British Columbia,Canada', country_code: 'CA'}],
+  london: [{name: 'London', canonical_name: 'London,Ontario,Canada', country_code: 'CA', reach: 5},
+           {name: 'London', canonical_name: 'London,Kentucky,United States', country_code: 'US', reach: 4},
+           {name: 'London', canonical_name: 'London,England,United Kingdom', country_code: 'GB', reach: 9}],
 }[q.toLowerCase()] || []);
 
 test('GEO resolution: state picks the right city, typos fixed from keyword, unknowns flagged', async () => {
@@ -85,6 +90,21 @@ test('GEO resolution: state picks the right city, typos fixed from keyword, unkn
   assert.equal((await resolveGeo('NYC', {lookup: fakeLookup})).canonical, 'New York,New York,United States');
   assert.equal((await resolveGeo('Minnesota', {lookup: fakeLookup})).canonical, 'Minnesota,United States');
   assert.equal((await resolveGeo('Nation wide', {lookup: fakeLookup})).canonical, null);
+});
+
+test('Canadian GEOs resolve by province, and never to a US place or another country', async () => {
+  assert.equal((await resolveGeo('Burnaby, BC', {lookup: fakeLookup})).canonical, 'Burnaby,British Columbia,Canada');
+  assert.equal((await resolveGeo('Burnaby, British Columbia', {lookup: fakeLookup})).canonical, 'Burnaby,British Columbia,Canada');
+  const sheet = ['Burnaby, BC', 'Port Moody, BC', 'Coquitlam'];
+  assert.equal(mainState(sheet), 'British Columbia');
+  assert.equal((await resolveGeo('Coquitlam', {lookup: fakeLookup, defaultState: mainState(sheet)})).canonical, 'Coquitlam,British Columbia,Canada');
+  assert.equal((await resolveGeo('London, ON', {lookup: fakeLookup})).canonical, 'London,Ontario,Canada');
+  assert.equal((await resolveGeo('London, KY', {lookup: fakeLookup})).canonical, 'London,Kentucky,United States');
+  const mismatch = await resolveGeo('London, AB', {lookup: fakeLookup});
+  assert.equal(mismatch.status, 'needs_review');
+  assert.ok(!mismatch.candidates.some(c => c.endsWith('United Kingdom')), 'only US and Canadian places are offered');
+  assert.equal((await resolveGeo('British Columbia', {lookup: fakeLookup})).canonical, 'British Columbia,Canada');
+  assert.equal((await resolveGeo('district of columbia', {lookup: fakeLookup})).canonical, 'District of Columbia,United States');
 });
 
 test('main state comes from the most common GEO suffix', () => {

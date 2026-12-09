@@ -1,7 +1,7 @@
 // Matador Rankings worker: team sign-in, client sheets, ranking runs, export.
 
 import {importSheet, exportSheet} from '../../engine/src/importer.js';
-import {resolveGeo, mainState} from '../../engine/src/locations.js';
+import {resolveGeo, mainState, COUNTRY_CODES} from '../../engine/src/locations.js';
 import {SERPAPI} from '../../engine/src/serpapi.js';
 import {signIn, signOutCookie, isSignedIn} from './auth.js';
 import {processDue, PACE_PER_MINUTE} from './processor.js';
@@ -23,7 +23,7 @@ async function findLocations(q) {
     const r = await fetch(`${SERPAPI}/locations.json?limit=10&q=${encodeURIComponent(q)}`, {signal: AbortSignal.timeout(15000)});
     if (!r.ok) return null;
     const list = await r.json();
-    return Array.isArray(list) ? list.filter(l => l.country_code === 'US') : null;
+    return Array.isArray(list) ? list.filter(l => COUNTRY_CODES.includes(l.country_code)) : null;
   } catch { return null; }
 }
 

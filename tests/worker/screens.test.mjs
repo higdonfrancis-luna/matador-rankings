@@ -101,7 +101,7 @@ test('a location Google does not know: nothing is preselected, and a ZIP code ca
   // Choosing the suggestion and then searching for something else must not leave the suggestion in play.
   await row.getByRole('combobox').selectOption('Biltmore Forest,North Carolina,United States');
   assert.equal(await use.isDisabled(), false);
-  await row.getByPlaceholder('City or ZIP code').fill('99999');
+  await row.getByPlaceholder('City, ZIP or postal code').fill('99999');
   assert.equal(await row.getByRole('combobox').inputValue(), '');
   assert.equal(await use.isDisabled(), true);
   await row.getByRole('button', { name: 'Find' }).click();
@@ -118,10 +118,10 @@ test('a location Google does not know: nothing is preselected, and a ZIP code ca
     await release.promise;
     await route.fulfill({ response });
   }, { times: 1 });
-  await row.getByPlaceholder('City or ZIP code').fill('Biltmore');
+  await row.getByPlaceholder('City, ZIP or postal code').fill('Biltmore');
   await row.getByRole('button', { name: 'Find' }).click();
   await held.promise;
-  await row.getByPlaceholder('City or ZIP code').fill('850');
+  await row.getByPlaceholder('City, ZIP or postal code').fill('850');
   const answered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/locations');
   release.resolve();
   await (await answered).finished();
@@ -129,11 +129,11 @@ test('a location Google does not know: nothing is preselected, and a ZIP code ca
   assert.deepEqual(await row.locator('option').allTextContents(), ['Press Find to look this up']);
   assert.equal(await use.isDisabled(), true);
 
-  await row.getByPlaceholder('City or ZIP code').fill('85016');
+  await row.getByPlaceholder('City, ZIP or postal code').fill('85016');
   // The page refreshing while someone types leaves the box alone.
   await page.getByLabel('Month').fill('2027-03');
   await page.getByText('No checks yet for March 2027.').waitFor();
-  assert.equal(await row.getByPlaceholder('City or ZIP code').inputValue(), '85016');
+  assert.equal(await row.getByPlaceholder('City, ZIP or postal code').inputValue(), '85016');
 
   await row.getByRole('button', { name: 'Find' }).click();
   await row.getByText('One match found.').waitFor();
@@ -145,8 +145,8 @@ test('a location Google does not know: nothing is preselected, and a ZIP code ca
   await page.getByText('Where each location is searched from (2)').click();
   await page.getByRole('button', { name: 'Change' }).first().click();
   row = page.locator('form.finder');
-  await row.getByPlaceholder('City or ZIP code').fill('Shelbyville');
-  await row.getByPlaceholder('City or ZIP code').press('Enter');
+  await row.getByPlaceholder('City, ZIP or postal code').fill('Shelbyville');
+  await row.getByPlaceholder('City, ZIP or postal code').press('Enter');
   await row.getByText('One match found.').waitFor();
   await row.getByRole('button', { name: 'Use this' }).click();
   await page.getByText('Saved. Biltmore, AZ is searched from Shelbyville, Illinois, United States.').waitFor();

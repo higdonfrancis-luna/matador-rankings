@@ -1,4 +1,4 @@
-// Turns a sheet GEO ("Brooklyn, NY", "NYC", "Minnesota", "Bloomingdale") into the
+// Turns a sheet GEO ("Brooklyn, NY", "NYC", "Minnesota", "Bloomingdale", "Burnaby, BC") into the
 // canonical Google location SerpApi searches from. Never falls back to US-wide on
 // its own: anything it cannot match is returned as needs_review with candidates.
 
@@ -12,7 +12,15 @@ export const STATES = {AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas
   RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas',
   UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia',
   WI: 'Wisconsin', WY: 'Wyoming', DC: 'District of Columbia'};
-const STATE_NAMES = new Set(Object.values(STATES).map(s => s.toLowerCase()));
+export const PROVINCES = {AB: 'Alberta', BC: 'British Columbia', MB: 'Manitoba', NB: 'New Brunswick',
+  NL: 'Newfoundland and Labrador', NS: 'Nova Scotia', NT: 'Northwest Territories', NU: 'Nunavut',
+  ON: 'Ontario', PE: 'Prince Edward Island', QC: 'Quebec', SK: 'Saskatchewan', YT: 'Yukon'};
+const REGIONS = {...STATES, ...PROVINCES};
+// Lower-case name -> the name as Google spells it.
+const STATE_NAMES = new Map(Object.values(REGIONS).map(s => [s.toLowerCase(), s]));
+const countryOf = region => Object.values(PROVINCES).includes(region) ? 'Canada' : 'United States';
+// Countries whose places can be searched from.
+export const COUNTRY_CODES = ['US', 'CA'];
 
 const ALIASES = {
   nyc: 'New York,New York,United States',
@@ -22,16 +30,16 @@ const NATIONWIDE = /^(nation ?wide|national|usa?|united states)$/i;
 
 const norm = s => s.toLowerCase().replace(/^st\.?\s+/, 'saint ').replace(/[^a-z ]/g, '').trim();
 
-// Split "City, ST" into parts. A bare city takes the sheet's main state.
+// Split "City, ST" (a US state or Canadian province) into parts. A bare city takes the sheet's main state.
 export function splitGeo(geo, defaultState = null) {
   const g = geo.trim();
   if (!g) return {kind: 'blank'};
   if (NATIONWIDE.test(g)) return {kind: 'country'};
   if (ALIASES[g.toLowerCase()]) return {kind: 'fixed', canonical: ALIASES[g.toLowerCase()]};
-  if (STATE_NAMES.has(g.toLowerCase())) return {kind: 'state', state: g.replace(/\b\w/g, c => c.toUpperCase())};
+  if (STATE_NAMES.has(g.toLowerCase())) return {kind: 'state', state: STATE_NAMES.get(g.toLowerCase())};
   const m = g.match(/^(.+?),\s*([A-Za-z]{2}|[A-Za-z ]+)$/);
   if (m) {
-    const st = STATES[m[2].toUpperCase()] || (STATE_NAMES.has(m[2].toLowerCase()) ? m[2] : null);
+    const st = REGIONS[m[2].toUpperCase()] || STATE_NAMES.get(m[2].toLowerCase()) || null;
     if (st) return {kind: 'city', city: m[1].trim(), state: st};
   }
   return defaultState ? {kind: 'city', city: g, state: defaultState, assumedState: true} : {kind: 'unknown'};
@@ -52,13 +60,13 @@ export async function resolveGeo(geo, {lookup, defaultState = null, keyword = ''
   const p = splitGeo(geo, defaultState);
   if (p.kind === 'country') return {status: 'ok', canonical: null, note: 'Nationwide, no city targeting'};
   if (p.kind === 'fixed') return {status: 'ok', canonical: p.canonical};
-  if (p.kind === 'state') return {status: 'ok', canonical: `${p.state},United States`};
+  if (p.kind === 'state') return {status: 'ok', canonical: `${p.state},${countryOf(p.state)}`};
   if (p.kind !== 'city') return {status: 'needs_review', reason: `GEO "${geo}" is not a recognizable place`, candidates: []};
 
   const tryCity = async (city, why) => {
     // Google spells some cities "Saint", sheets often say "St."; search both spellings.
     const spellings = [...new Set([city, city.replace(/^St\.?\s+/i, 'Saint ')])];
-    const found = (await Promise.all(spellings.map(lookup))).flat().filter(l => l.country_code === 'US');
+    const found = (await Promise.all(spellings.map(lookup))).flat().filter(l => COUNTRY_CODES.includes(l.country_code));
     const exact = found.filter(l => norm(l.name) === norm(city));
     const sameState = exact.filter(l => l.canonical_name.split(',')[1] === p.state);
     if (sameState.length) {

@@ -176,3 +176,12 @@ test('a search the provider refuses is reported as throttled, not as a result', 
     fetchPage: async () => { throw new Error('boom'); }});
   assert.equal(failed.throttled, false);
 });
+
+test('a Canadian location is searched on Google Canada; everything else stays on google.com', async () => {
+  const seen = [];
+  const recording = fetch => async params => { seen.push(params); return fetch(params); };
+  await checkKeyword({...base, fetchPage: recording(serp({clientAt: 3}))});
+  await checkKeyword({...base, location: null, fetchPage: recording(serp({clientAt: 3}))});
+  await checkKeyword({...base, location: 'Burnaby,British Columbia,Canada', fetchPage: recording(serp({clientAt: 3}))});
+  assert.deepEqual(seen.map(p => [p.google_domain, p.gl]), [['google.com', 'us'], ['google.com', 'us'], ['google.ca', 'ca']]);
+});
