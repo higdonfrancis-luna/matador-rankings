@@ -15,6 +15,7 @@ let build = null;   // the server build this tab was loaded with
 let stale = false;  // the server has been updated since then
 let cur = null;     // the client on screen (see openClient)
 let dlgUse = 0;     // bumps each time the pop-up window is reused
+let saving = false; // a batch of sheets is being saved; the page stays where it is until the last one is done
 
 class SignedOut extends Error {}
 
@@ -64,22 +65,35 @@ function markStale() {
   stale = true;
   banner.hidden = false;
 }
-$('reloadBtn').onclick = () => location.reload();
+$('reloadBtn').onclick = () => {
+  if (saving) say('Sheets are still being saved. Refresh when they are done.');
+  else location.reload();
+};
+// Asked by the browser before the tab is closed, reloaded or sent elsewhere while a batch is saving.
+const keepPage = e => { e.preventDefault(); e.returnValue = ''; };
 
 // ---------- Getting around ----------
 function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
 
 function leavePage() {
   clearTimeout(timer); timer = null; cur = null; view++;
+  signout.disabled = false;       // a sheet preview still under way on the page being left no longer holds it
   dlgUse++;                       // a proof still loading belongs to the page being left
   if (dlg.open) dlg.close();
 }
 
 function route() {
+  if (saving) {   // Back, Forward or a typed address mid-batch: stay with the batch
+    if (location.hash.startsWith('#/client/')) location.hash = '#/';
+    setText('bulkMsg', 'Still saving. This page stays here until every sheet is done.');
+    return;
+  }
   if (stale) { location.reload(); return; }   // moving between pages is a safe moment to pick up the new version
   leavePage();
+  const mine = view;
   const m = location.hash.match(/^#\/client\/(\d+)/);
-  (m ? openClient(Number(m[1])) : showClients()).catch(showLoadError);
+  // A page that was abandoned before it loaded must not put its error over the page now on screen.
+  (m ? openClient(Number(m[1])) : showClients()).catch(err => { if (mine === view) showLoadError(err); });
 }
 window.addEventListener('hashchange', route);
 
@@ -167,7 +181,13 @@ async function showClients() {
   app.querySelectorAll('[data-client]').forEach(b => { b.onclick = () => go(`#/client/${b.dataset.client}`); });
   const bulk = $('bulkForm');
   $('bulkBtn').onclick = () => { bulk.hidden = false; $('bulkFiles').focus(); };
-  $('bulkClose').onclick = route;   // back to a fresh list, with anything just saved on it
+  $('bulkClose').onclick = async () => {
+    const left = sheets.filter(s => s.info && !s.saved).length;
+    if (left && !(await confirmAction({title: 'Close without saving?', confirm: 'Close',
+      body: `${plural(left, 'sheet')} on this list ${left === 1 ? 'has' : 'have'} not been saved.`}))) return;
+    sheets = [];
+    route();   // back to a fresh list, with anything just saved on it
+  };
   $('bulkFiles').addEventListener('change', e => reviewSheets([...e.target.files], mine));
   bulk.addEventListener('submit', e => { e.preventDefault(); saveSheets(mine); });
 
@@ -178,23 +198,45 @@ async function showClients() {
 }
 
 // ---------- Adding many clients at once ----------
-let sheets = [];   // the files under review: {file, csv, saved}
+let sheets = [];     // the files under review: {file, csv, info, error, saved}
+let selection = 0;   // bumps with every file choice; an answer for an older choice is ignored
 
 // A starting name from the file name; the team corrects it in the table.
 const nameFromFile = file => file.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+// While sheets are being read or saved, nothing on the screen can be changed: what is saved is exactly what was shown.
+function lockBulk(locked) {
+  $('bulkFiles').disabled = $('bulkClose').disabled = $('bulkBtn').disabled = $('addBtn').disabled = signout.disabled = locked;
+  app.querySelectorAll('[data-client]').forEach(card => { card.disabled = locked; });   // no leaving the page mid-batch by a click
+  sheets.forEach((s, i) => {
+    if (!s.info) return;
+    const form = $('bulkForm');
+    form.elements[`name${i}`].disabled = form.elements[`domain${i}`].disabled = locked || s.saved;
+  });
+  $('bulkSave').disabled = locked || !sheets.some(s => s.info && !s.saved);
+}
+
 async function reviewSheets(files, mine) {
+  if (mine !== view) return;   // this page is already on its way out
+  const chosen = ++selection;
+  sheets = [];
+  $('bulkWrap').hidden = true;
+  lockBulk(true);
   setText('bulkMsg', `Reading ${plural(files.length, 'sheet')}...`);
-  $('bulkSave').disabled = true;
   const read = [];
   for (const f of files) {
-    const csv = await f.text();
-    let info = null, error = '';
-    try { info = await api('/api/clients/preview', {method: 'POST', body: JSON.stringify({csv})}); }
-    catch (err) { if (err instanceof SignedOut) return; error = err.message; }
+    // Each file stands alone: one that cannot be opened or read is listed as skipped and the rest carry on.
+    let csv = '', info = null, error = '';
+    try {
+      csv = await f.text();
+      info = await api('/api/clients/preview', {method: 'POST', body: JSON.stringify({csv})});
+    } catch (err) {
+      if (err instanceof SignedOut) return;
+      error = err instanceof DOMException ? 'This file could not be opened. Choose it again.' : err.message;
+    }
     read.push({file: f.name, csv, info, error, saved: false});
   }
-  if (mine !== view) return;
+  if (mine !== view || chosen !== selection) return;
   sheets = read;
   $('bulkRows').innerHTML = sheets.map((s, i) => s.info
     ? `<tr><td class="muted">${esc(s.file)}</td>
@@ -204,36 +246,48 @@ async function reviewSheets(files, mine) {
         <td id="bulkState${i}" class="muted">Ready</td></tr>`
     : `<tr><td class="muted">${esc(s.file)}</td><td colspan="4" class="err">${esc(s.error)}</td><td class="muted">Skipped</td></tr>`).join('');
   $('bulkWrap').hidden = false;
+  lockBulk(false);
   const good = sheets.filter(s => s.info).length;
-  $('bulkSave').disabled = !good;
   setText('bulkMsg', good === sheets.length ? `${plural(good, 'sheet')} ready to save.`
     : `${good} of ${sheets.length} can be saved. The others could not be read.`);
 }
 
 // Saves one client at a time, so one problem sheet never holds up the rest; a row that fails says why and can be saved again.
 async function saveSheets(mine) {
+  // A click on this form after another page has started loading is ignored: the batch would be cut off
+  // when that page arrives. A batch that has started cannot be left (see route).
+  if (mine !== view) return;
   const form = $('bulkForm');
-  const btn = $('bulkSave');
-  btn.disabled = true;
+  // Everything to be saved is fixed here, before the first request, and the screen is locked until the last one ends.
+  const approved = sheets.map((s, i) => ({s, i, name: s.info ? form.elements[`name${i}`].value : '', domain: s.info ? form.elements[`domain${i}`].value : ''}))
+    .filter(row => row.s.info && !row.s.saved);
+  lockBulk(true);
+  saving = true;
+  window.addEventListener('beforeunload', keepPage);
   let saved = 0, failed = 0;
-  for (const [i, s] of sheets.entries()) {
-    if (!s.info || s.saved) continue;
-    const cell = $(`bulkState${i}`);
-    cell.className = 'muted'; cell.textContent = 'Saving...';
-    try {
-      const r = await api('/api/clients', {method: 'POST', body: JSON.stringify({
-        name: form.elements[`name${i}`].value, domain: form.elements[`domain${i}`].value, csv: s.csv})});
-      if (mine !== view) return;
-      s.saved = true; saved++;
-      form.elements[`name${i}`].disabled = form.elements[`domain${i}`].disabled = true;
-      cell.innerHTML = `<a href="#/client/${r.id}">Saved</a>`;
-    } catch (err) {
-      if (err instanceof SignedOut || mine !== view) return;
-      failed++;
-      cell.className = 'err'; cell.textContent = err.message;
+  const links = [];
+  try {
+    for (const {s, i, name, domain} of approved) {
+      const cell = $(`bulkState${i}`);
+      cell.className = 'muted'; cell.textContent = 'Saving...';
+      try {
+        const r = await api('/api/clients', {method: 'POST', body: JSON.stringify({name, domain, csv: s.csv})});
+        s.saved = true; saved++;
+        links.push([i, r.id]);
+        cell.textContent = 'Saved';
+      } catch (err) {
+        if (err instanceof SignedOut) return;   // the sign-in screen has replaced this one
+        failed++;
+        cell.className = 'err'; cell.textContent = err.message;
+      }
     }
+  } finally {
+    saving = false;
+    window.removeEventListener('beforeunload', keepPage);
   }
-  btn.disabled = !sheets.some(s => s.info && !s.saved);
+  // Links to the new clients appear only now, when following one can no longer interrupt anything.
+  for (const [i, id] of links) $(`bulkState${i}`).innerHTML = `<a href="#/client/${id}">Saved</a>`;
+  lockBulk(false);
   setText('bulkMsg', `${plural(saved, 'client')} saved.` + (failed ? ` ${failed} need a fix: correct the row and press Save all again.` : ''));
 }
 
