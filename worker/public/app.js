@@ -186,7 +186,8 @@ const nameFromFile = file => file.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').
 
 // While sheets are being read or saved, nothing on the screen can be changed: what is saved is exactly what was shown.
 function lockBulk(locked) {
-  $('bulkFiles').disabled = $('bulkClose').disabled = locked;
+  $('bulkFiles').disabled = $('bulkClose').disabled = $('bulkBtn').disabled = $('addBtn').disabled = locked;
+  app.querySelectorAll('[data-client]').forEach(card => { card.disabled = locked; });   // no leaving the page mid-batch by a click
   sheets.forEach((s, i) => {
     if (!s.info) return;
     const form = $('bulkForm');
@@ -238,20 +239,31 @@ async function saveSheets(mine) {
     .filter(row => row.s.info && !row.s.saved);
   lockBulk(true);
   let saved = 0, failed = 0;
+  // The batch always runs to the end. If the page is left some other way (the browser's Back button, say),
+  // the remaining sheets are still saved; only the on-screen updates stop.
+  const onScreen = () => mine === view;
+  const links = [];
   for (const {s, i, name, domain} of approved) {
-    const cell = $(`bulkState${i}`);
-    cell.className = 'muted'; cell.textContent = 'Saving...';
+    const cell = onScreen() ? $(`bulkState${i}`) : null;
+    if (cell) { cell.className = 'muted'; cell.textContent = 'Saving...'; }
     try {
       const r = await api('/api/clients', {method: 'POST', body: JSON.stringify({name, domain, csv: s.csv})});
       s.saved = true; saved++;
-      if (mine !== view) return;
-      cell.innerHTML = `<a href="#/client/${r.id}">Saved</a>`;
+      links.push([i, r.id]);
+      if (onScreen()) cell.textContent = 'Saved';
     } catch (err) {
-      if (err instanceof SignedOut || mine !== view) return;
+      if (err instanceof SignedOut) return;
       failed++;
-      cell.className = 'err'; cell.textContent = err.message;
+      if (onScreen()) { cell.className = 'err'; cell.textContent = err.message; }
     }
   }
+  if (!onScreen()) {
+    // Finished after the page was left: if the client list is showing, bring it up to date.
+    if (!cur && !location.hash.startsWith('#/client/')) route();
+    return;
+  }
+  // Links to the new clients appear only now, when following one can no longer interrupt anything.
+  for (const [i, id] of links) $(`bulkState${i}`).innerHTML = `<a href="#/client/${id}">Saved</a>`;
   lockBulk(false);
   setText('bulkMsg', `${plural(saved, 'client')} saved.` + (failed ? ` ${failed} need a fix: correct the row and press Save all again.` : ''));
 }

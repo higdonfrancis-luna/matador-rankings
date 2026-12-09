@@ -59,3 +59,67 @@ test('many sheets are reviewed and saved together; a bad sheet or a missing webs
   await page.getByRole('button', { name: 'Close' }).click();
   await page.getByText('4 clients with rank sheets').waitFor();
 });
+
+// Holds the save of one named client until released.
+async function holdSave(page, name) {
+  const arrived = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route(url => url.pathname === '/api/clients', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().name !== name) return route.continue();
+    arrived.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  return { arrived: arrived.promise, release: release.resolve };
+}
+
+async function openBulkWithThree(t) {
+  const app = await startApp();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(async () => { await browser.close(); await app.dispose(); });
+  assert.equal((await app.addClient('Existing', ['USA,,existing keyword,4,keep'])).ok, true);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.route(url => url.origin !== app.url, route => route.abort());
+  await page.goto(app.url + '/');
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Add many clients' }).click();
+  await page.getByLabel('Rank sheets (CSV files)').setInputFiles(['First', 'Second', 'Third'].map(n => sheet(n + '.csv', ['USA,,' + n + ' keyword,4,keep'])));
+  for (const n of ['First', 'Second', 'Third']) await page.getByLabel('Website for ' + n + '.csv').fill(n.toLowerCase() + '.example.test');
+  const names = () => app.db.prepare('SELECT name FROM clients ORDER BY name').all().then(r => r.results.map(c => c.name));
+  return { app, page, names };
+}
+
+test('while a batch is saving, nothing on the page can be clicked to leave it, and every approved sheet is saved', { timeout: 40000 }, async t => {
+  const { page, names } = await openBulkWithThree(t);
+  const second = await holdSave(page, 'Second');
+  await page.getByRole('button', { name: 'Save all' }).click();
+  await second.arrived;
+  assert.equal(await page.getByRole('link', { name: 'Saved' }).count(), 0, 'no link to a saved client while the batch is running');
+  assert.equal(await page.getByRole('button', { name: /^Existing/ }).isDisabled(), true, 'client cards wait for the batch');
+  assert.equal(await page.getByRole('button', { name: 'Close' }).isDisabled(), true);
+  second.release();
+  await page.getByText('3 clients saved.').waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Saved' }).count(), 3);
+  assert.deepEqual(await names(), ['Existing', 'First', 'Second', 'Third']);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByText('4 clients with rank sheets').waitFor();
+});
+
+test('leaving the page another way mid-batch still saves every approved sheet and the list shows them all', { timeout: 40000 }, async t => {
+  const { page, names } = await openBulkWithThree(t);
+  const second = await holdSave(page, 'Second');
+  await page.getByRole('button', { name: 'Save all' }).click();
+  await second.arrived;
+  // What the browser's Back or Forward button, or a typed address, does: the page changes without a click on it.
+  await page.evaluate(() => { location.hash = '#/client/1'; });
+  await page.getByRole('heading', { name: 'Existing', exact: true }).waitFor();
+  await page.getByRole('button', { name: /All clients/ }).click();
+  await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
+  second.release();
+  await page.getByText('4 clients with rank sheets').waitFor({ timeout: 15000 });
+  assert.deepEqual(await names(), ['Existing', 'First', 'Second', 'Third']);
+  assert.deepEqual((await page.locator('[data-client] h2').allTextContents()).sort(), ['Existing', 'First', 'Second', 'Third']);
+});
