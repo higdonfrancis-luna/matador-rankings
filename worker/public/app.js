@@ -317,6 +317,12 @@ function renderShell(data) {
   panel.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.name === 'q') { e.preventDefault(); findLocation(e.target.closest('form')); }
   });
+  panel.addEventListener('input', e => {
+    if (e.target.name === 'q') resetFinder(e.target.closest('form'), 'Press Find to look this up');
+  });
+  panel.addEventListener('change', e => {
+    if (e.target.name === 'pick') syncFinder(e.target.closest('form'));
+  });
   panel.addEventListener('submit', e => { e.preventDefault(); saveLocation(e.target); });
 }
 
@@ -405,28 +411,47 @@ function finderRow(g, review) {
     <button type="button" class="btn" data-find>Find</button>
     <select name="pick" aria-label="Matching Google locations for ${esc(g.geo)}">
       <option value="">${opts ? 'Choose a location' : 'Find a location first'}</option>${opts}</select>
-    <button class="btn red">Use this</button>
+    <button class="btn red" disabled>Use this</button>
     ${review ? '' : `<button type="button" class="link" data-cancel="${esc(g.geo)}">Cancel</button>`}
     <span class="msg" role="status"></span>
   </form>`;
+}
+
+// "Use this" only works while a location from the current search is chosen.
+function syncFinder(form) { form.querySelector('button.red').disabled = !form.elements.pick.value; }
+
+// A new search throws the old matches away, so an earlier choice can never be saved by mistake,
+// and answers to earlier searches are ignored.
+function resetFinder(form, hint) {
+  form.dataset.search = Number(form.dataset.search || 0) + 1;
+  form.elements.pick.innerHTML = `<option value="">${esc(hint)}</option>`;
+  syncFinder(form);
 }
 
 async function findLocation(form) {
   const msg = form.querySelector('.msg');
   const q = form.elements.q.value.trim();
   if (q.length < 2) { msg.textContent = 'Type a city or ZIP code first.'; form.elements.q.focus(); return; }
+  resetFinder(form, 'Looking...');
+  const search = form.dataset.search;
+  const current = () => form.isConnected && form.dataset.search === search;
   msg.textContent = 'Looking...';
   try {
     const {results} = await api('/api/locations?q=' + encodeURIComponent(q));
-    if (!form.isConnected) return;
-    if (!results.length) { msg.textContent = `Google has no place matching "${q}". Try a nearby city or a ZIP code.`; return; }
+    if (!current()) return;
+    if (!results.length) {
+      form.elements.pick.innerHTML = '<option value="">No matches</option>';
+      msg.textContent = `Google has no place matching "${q}". Try a nearby city or a ZIP code.`;
+      return;
+    }
     form.elements.pick.innerHTML = '<option value="">Choose a location</option>' + results.map(r =>
       `<option value="${esc(r.canonical)}">${esc(pretty(r.canonical))}${r.type ? ` (${esc(r.type)})` : ''}</option>`).join('');
     if (results.length === 1) form.elements.pick.value = results[0].canonical;
+    syncFinder(form);
     msg.textContent = results.length === 1 ? 'One match found. Click Use this to save it.' : `${results.length} matches. Choose one, then click Use this.`;
     form.elements.pick.focus();
   } catch (err) {
-    if (!(err instanceof SignedOut) && form.isConnected) msg.textContent = err.message;
+    if (!(err instanceof SignedOut) && current()) msg.textContent = err.message;
   }
 }
 
@@ -435,10 +460,7 @@ async function saveLocation(form) {
   const msg = form.querySelector('.msg');
   const geo = form.dataset.geo;
   const canonical = form.elements.pick.value;
-  if (!canonical) {
-    msg.textContent = form.elements.pick.options.length > 1 ? 'Choose a location from the list first.' : 'Type a city or ZIP code and press Find first.';
-    return;
-  }
+  if (!canonical) return;
   const btn = form.querySelector('button.red');
   btn.disabled = true;
   msg.textContent = 'Saving...';
@@ -452,7 +474,7 @@ async function saveLocation(form) {
     setText('locMsg', `Saved. ${geo} is searched from ${pretty(r.canonical)}.`
       + (r.requeued ? ` ${plural(r.requeued, 'keyword')} that ${r.requeued === 1 ? 'was' : 'were'} waiting ${r.requeued === 1 ? 'is' : 'are'} now being checked.` : ''));
   } catch (err) {
-    btn.disabled = false;
+    syncFinder(form);
     if (!(err instanceof SignedOut) && form.isConnected) msg.textContent = err.message;
   }
 }

@@ -14,7 +14,7 @@ const POOL = 6;                   // one invocation may hold 6 outbound connecti
 const BUDGET_MS = 45000;          // stop taking new jobs after this; the next cron tick follows
 const MAX_JOBS_PER_TICK = 60;     // keeps one invocation well inside its request limits
 const MAX_RUNNING = 12;           // checks in flight at once, across overlapping ticks
-const STALE_MINUTES = 10;         // a check never legitimately runs this long
+const STALE_MINUTES = 16;         // a cron invocation cannot outlive 15 minutes, so its claims are dead by then
 const MAX_CHECKS = 3;
 const THROTTLE_WAIT_MS = 5 * 60000; // how long to leave SerpApi alone after it refuses a search
 

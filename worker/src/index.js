@@ -125,12 +125,15 @@ async function getClient(env, id, wanted) {
   const newest = await db.prepare(`SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1`).bind(id).first();
   const month = MONTH.test(wanted || '') ? wanted : newest?.month ?? null;
   // A month can hold several runs (one per location, or a rerun). Each keyword shows its latest job that month,
-  // except that a stopped job never hides an earlier result; the page works out what is in progress from those jobs.
+  // except that a stopped job never hides an earlier result, and a job left waiting for a location that has since
+  // been confirmed counts as not checked. The page works out what is in progress from those jobs.
   const ours = await confirmedBefore(db, id, month ?? NO_MONTH);
   const keywords = (await db.prepare(`
     SELECT k.id, k.geo, k.keyword, k.history, j.id AS job_id, j.status, j.rank, j.previous, j.reason, j.map_rank, j.due_at, j.updated_at
-    FROM keywords k LEFT JOIN jobs j ON j.id = (SELECT j2.id FROM jobs j2 JOIN runs r2 ON r2.id = j2.run_id
-      WHERE j2.keyword_id = k.id AND r2.month = ? ORDER BY j2.status = 'stopped', j2.id DESC LIMIT 1)
+    FROM keywords k JOIN geos g ON g.client_id = k.client_id AND g.geo = k.geo
+    LEFT JOIN jobs j ON j.id = (SELECT j2.id FROM jobs j2 JOIN runs r2 ON r2.id = j2.run_id
+      WHERE j2.keyword_id = k.id AND r2.month = ? AND NOT (j2.status = 'needs_location' AND g.status = 'ok')
+      ORDER BY j2.status = 'stopped', j2.id DESC LIMIT 1)
     WHERE k.client_id = ? ORDER BY k.sheet_row`).bind(month ?? '', id).all()).results
     .map(({history, previous, ...k}) => ({...k,
       last: k.job_id ? previous : lastBefore(JSON.parse(history), month ?? NO_MONTH, ours.get(k.id))}));
@@ -176,9 +179,12 @@ async function setGeo(env, id, body) {
     db.prepare(`UPDATE runs SET finished_at = NULL WHERE id IN (SELECT run_id FROM jobs WHERE id IN (${waiting}))`).bind(id, geo, id),
     db.prepare(`UPDATE jobs SET status = 'queued', due_at = datetime('now'), reason = NULL, location = ? WHERE id IN (${waiting})`)
       .bind(match.canonical_name, id, geo, id),
-    // Any other job still waiting on this location was superseded by the one just queued (or by a check already under way).
-    db.prepare(`DELETE FROM jobs WHERE status = 'needs_location'
-      AND keyword_id IN (SELECT id FROM keywords WHERE client_id = ? AND geo = ?)`).bind(id, geo),
+    // A duplicate still waiting in that same month and run state was superseded by the job just queued (or by a
+    // check already under way). Earlier months and stopped runs are history and are left exactly as they are.
+    db.prepare(`DELETE FROM jobs WHERE status = 'needs_location' AND id IN (
+      SELECT j.id FROM jobs j JOIN keywords k ON k.id = j.keyword_id JOIN runs r ON r.id = j.run_id
+      WHERE k.client_id = ? AND k.geo = ? AND r.stopped_at IS NULL
+        AND r.month = (SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1))`).bind(id, geo, id),
     db.prepare(`UPDATE geos SET status = 'ok', canonical = ?, note = 'Chosen by the team' WHERE client_id = ? AND geo = ?`)
       .bind(match.canonical_name, id, geo),
   ]);

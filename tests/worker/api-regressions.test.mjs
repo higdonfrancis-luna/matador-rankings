@@ -76,3 +76,22 @@ test('January export retains December, the last confirmed rerun, and unrelated s
   assert.deepEqual(sheet.months.map(m => history[m.key].rank), [4, 7, 9]);
   assert.equal(sheet.table[1][sheet.table[0].indexOf('Notes')], 'unchanged');
 });
+
+test('saving a location queues the newest month and leaves an earlier month\'s waiting keyword in place', async () => {
+  const client = await addClient('Two waiting months', ['"Fixture District, AZ",,fixture keyword,3,keep']);
+  const { id } = await client.json();
+  const endpoint = '/api/clients/' + id;
+  assert.equal((await api('POST', endpoint + '/runs', { month: '2026-12' })).ok, true);
+  assert.equal((await api('POST', endpoint + '/runs', { month: '2027-01' })).ok, true);
+  const save = await api('PUT', endpoint + '/geos', { geo: 'Fixture District, AZ', canonical: zip.canonical_name });
+  assert.equal(save.status, 200);
+  const jobs = (await db.prepare(`SELECT r.month, j.status, j.location FROM jobs j JOIN runs r ON r.id = j.run_id
+    WHERE r.client_id = ? ORDER BY r.month`).bind(id).all()).results;
+  assert.deepEqual(jobs, [
+    { month: '2026-12', status: 'needs_location', location: null },
+    { month: '2027-01', status: 'queued', location: zip.canonical_name },
+  ]);
+  // December is history: on the page it now reads as not checked, with nothing left to choose.
+  const december = await (await api('GET', endpoint + '?month=2026-12')).json();
+  assert.deepEqual(december.keywords.map(k => [k.job_id, k.status]), [[null, null]]);
+});

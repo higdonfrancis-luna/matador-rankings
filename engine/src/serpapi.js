@@ -7,7 +7,8 @@ export class SearchError extends Error {
 
 export const SERPAPI = 'https://serpapi.com';
 
-export function serpApiFetcher(apiKey, {timeoutMs = 45000, fetcher = fetch} = {}) {
+// The wait is long on purpose: giving up on a slow search throws away a result SerpApi still bills for.
+export function serpApiFetcher(apiKey, {timeoutMs = 90000, fetcher = fetch} = {}) {
   if (!apiKey) throw new Error('SerpApi key is missing');
   return async function fetchPage(params) {
     const url = `${SERPAPI}/search.json?` + new URLSearchParams({...params, api_key: apiKey});

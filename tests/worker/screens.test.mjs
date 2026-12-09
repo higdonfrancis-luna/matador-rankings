@@ -95,9 +95,39 @@ test('a location Google does not know: nothing is preselected, and a ZIP code ca
   let row = page.locator('form.finder');
   assert.equal(await row.getByRole('combobox').inputValue(), '', 'no location is chosen on the user\'s behalf');
   assert.deepEqual(await row.locator('option').allTextContents(), ['Choose a location', 'Biltmore Forest, North Carolina, United States']);
-  await row.getByRole('button', { name: 'Use this' }).click();
-  await row.getByText('Choose a location from the list first.').waitFor();
+  const use = row.getByRole('button', { name: 'Use this' });
+  assert.equal(await use.isDisabled(), true, 'nothing can be saved until a location is chosen');
+
+  // Choosing the suggestion and then searching for something else must not leave the suggestion in play.
+  await row.getByRole('combobox').selectOption('Biltmore Forest,North Carolina,United States');
+  assert.equal(await use.isDisabled(), false);
+  await row.getByPlaceholder('City or ZIP code').fill('99999');
+  assert.equal(await row.getByRole('combobox').inputValue(), '');
+  assert.equal(await use.isDisabled(), true);
+  await row.getByRole('button', { name: 'Find' }).click();
+  await row.getByText('Google has no place matching "99999".').waitFor();
+  assert.equal(await use.isDisabled(), true);
   assert.equal((await saved()).status, 'needs_review');
+
+  // An answer that arrives after the text has changed is ignored.
+  const held = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route(url => url.pathname === '/api/locations', async route => {
+    const response = await route.fetch();
+    held.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await row.getByPlaceholder('City or ZIP code').fill('Biltmore');
+  await row.getByRole('button', { name: 'Find' }).click();
+  await held.promise;
+  await row.getByPlaceholder('City or ZIP code').fill('850');
+  const answered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/locations');
+  release.resolve();
+  await (await answered).finished();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.deepEqual(await row.locator('option').allTextContents(), ['Press Find to look this up']);
+  assert.equal(await use.isDisabled(), true);
 
   await row.getByPlaceholder('City or ZIP code').fill('85016');
   // The page refreshing while someone types leaves the box alone.
