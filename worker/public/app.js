@@ -493,9 +493,10 @@ async function runChecks() {
   }
   const needsReview = new Set(c.data.geos.filter(g => g.status === 'needs_review').map(g => g.geo));
   const list = c.data.keywords.filter(k => !geo || k.geo === geo);
-  const busy = list.filter(k => PENDING.includes(k.status)).length;
-  const waiting = list.filter(k => !PENDING.includes(k.status) && needsReview.has(k.geo)).length;
-  const count = list.length - busy - waiting;
+  const approved = list.filter(k => !PENDING.includes(k.status));   // what the confirmation is about, and all that is sent
+  const busy = list.length - approved.length;
+  const waiting = approved.filter(k => needsReview.has(k.geo)).length;
+  const count = approved.length - waiting;
   if (!count && !waiting) { setText('runMsg', 'These keywords are already being checked.'); return; }
   if (!count) { setText('runMsg', 'Confirm the location above first. These keywords cannot be searched until then.'); return; }
 
@@ -513,7 +514,8 @@ async function runChecks() {
   const btn = $('runBtn');
   btn.disabled = true;
   try {
-    const r = await api(`/api/clients/${c.id}/runs`, {method: 'POST', body: JSON.stringify({month, geo: geo || undefined})});
+    const r = await api(`/api/clients/${c.id}/runs`, {method: 'POST',
+      body: JSON.stringify({month, geo: geo || undefined, keywords: approved.map(k => k.id)})});
     if (cur !== c) return;
     if (c.month === month) await reload();
     const started = `Started ${plural(r.queued, 'keyword')} for ${monthName(month)}.`;

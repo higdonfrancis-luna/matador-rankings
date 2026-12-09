@@ -28,7 +28,7 @@ test('a backdated run compares each keyword to its latest rank before the report
       .bind(run, rank, id, keyword).run();
   }
 
-  const december = await app.api('POST', '/api/clients/' + id + '/runs', { month: '2026-12' });
+  const december = await app.run(id, { month: '2026-12' });
   assert.equal(december.ok, true);
   const { results } = await db.prepare(`SELECT k.keyword, j.previous FROM jobs j
     JOIN runs r ON r.id = j.run_id JOIN keywords k ON k.id = j.keyword_id

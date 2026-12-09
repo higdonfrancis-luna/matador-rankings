@@ -34,7 +34,7 @@ test('confirming a location while Run is being created cannot strand the job', {
   const cookie = (await signIn(env, password)).split(';')[0];
   const request = new Request(app.url + '/api/clients/' + id + '/runs', {
     method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ month: '2026-12' }),
+    body: JSON.stringify({ month: '2026-12', keywords: (await app.db.prepare('SELECT id FROM keywords WHERE client_id = ?').bind(id).all()).results.map(k => k.id) }),
   });
   const background = [];
   const start = worker.fetch(request, env, { waitUntil(promise) { background.push(promise); } });

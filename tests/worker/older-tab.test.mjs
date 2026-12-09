@@ -9,7 +9,7 @@ import { password, startApp } from './local-app.mjs';
 
 const { chromium } = createRequire(new URL('../../worker/package.json', import.meta.url))('playwright');
 
-test('a tab still running the previous build can open clients, with and without checks', { timeout: 30000 }, async t => {
+test('a tab still running the previous build can open clients, but is asked to refresh before starting a run', { timeout: 30000 }, async t => {
   const app = await startApp({ screens: new URL('fixtures/screens-bdb8fd9/', import.meta.url) });
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   t.after(async () => { await browser.close(); await app.dispose(); });
@@ -41,5 +41,12 @@ test('a tab still running the previous build can open clients, with and without 
   await page.getByRole('row', { name: /settled keyword/ }).getByText('Down 3').waitFor();
   await page.getByRole('row', { name: /waiting keyword/ }).getByText(/^Recheck/).waitFor();
   await page.getByText(/Checking December 2026: 1 of 2 settled/).waitFor();
+
+  // Starting a run spends money, so the older page is asked to refresh first; nothing is queued.
+  const before = await app.db.prepare('SELECT COUNT(*) AS n FROM jobs').first('n');
+  await page.getByRole('button', { name: 'Run checks', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Run checks', exact: true }).click();
+  await page.getByText('This page is out of date. Refresh it, then confirm the run again.').waitFor();
+  assert.equal(await app.db.prepare('SELECT COUNT(*) AS n FROM jobs').first('n'), before);
   assert.deepEqual(errors, []);
 });

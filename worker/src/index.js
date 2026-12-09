@@ -206,12 +206,20 @@ async function startRun(env, id, body) {
   const db = env.DB;
   const month = String(body.month || '');
   if (!MONTH.test(month)) return fail('Month must look like 2026-12');
+  // A run spends money, so it starts only from a confirmation that named its keywords, and only those may start.
+  // One that was still being checked then, and so was not in the approved count, is not checked again just because
+  // it has finished since. A tab on an older build names none: it is asked to refresh rather than left to start
+  // more than its confirmation showed. It can still read results, export and stop.
+  if (!Array.isArray(body.keywords) || !body.keywords.every(Number.isInteger)) {
+    return fail('This page is out of date. Refresh it, then confirm the run again.', 409);
+  }
+  const approved = new Set(body.keywords);
   const keywords = (await db.prepare(`SELECT k.id, k.geo, k.history, g.status AS geo_status,
       EXISTS (SELECT 1 FROM jobs o WHERE o.keyword_id = k.id AND o.status IN ${PENDING}) AS open,
       EXISTS (SELECT 1 FROM jobs o JOIN runs r ON r.id = o.run_id WHERE o.keyword_id = k.id AND o.status = 'needs_location'
         AND r.month = ? AND r.stopped_at IS NULL) AS waiting
     FROM keywords k JOIN geos g ON g.client_id = k.client_id AND g.geo = k.geo WHERE k.client_id = ?`).bind(month, id).all()).results
-    .filter(k => !body.geo || k.geo === body.geo);
+    .filter(k => (!body.geo || k.geo === body.geo) && approved.has(k.id));
   if (!keywords.length) return fail('No keywords match');
   // Keywords still being checked, or already waiting this month for their location, are left alone; the rest can start now.
   const ready = keywords.filter(k => !k.open && !(k.geo_status !== 'ok' && k.waiting));

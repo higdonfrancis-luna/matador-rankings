@@ -10,7 +10,7 @@ test('a later-created backdated run does not take a location check from the newe
   const { id } = await (await app.addClient('Backdated location fixture', rows)).json();
   const path = '/api/clients/' + id;
   for (const month of ['2027-01', '2026-12']) {
-    const start = await app.api('POST', path + '/runs', { month });
+    const start = await app.run(id, { month });
     assert.equal(start.status, 200);
     assert.equal((await start.json()).jobs, 2);
     await app.tick();
