@@ -234,13 +234,17 @@ async function startRun(env, id, body) {
           CASE WHEN g.status = 'ok' THEN g.canonical END
         FROM json_each(?) JOIN keywords k ON k.id = json_extract(value, '$.k')
           JOIN geos g ON g.client_id = k.client_id AND g.geo = k.geo`).bind(JSON.stringify(part))),
+      db.prepare(`SELECT COUNT(*) AS total, COUNT(CASE WHEN status = 'needs_location' THEN 1 END) AS waiting
+        FROM jobs WHERE run_id = (SELECT MAX(id) FROM runs WHERE client_id = ?)`).bind(id),
     ]);
   } catch (e) {
     // A second click raced this one; the database allows one open job per keyword.
     if (isDuplicate(e)) return fail('These keywords were just started by someone else', 409);
     throw e;
   }
-  return json({id: res[0].results[0].id, jobs: jobs.length, skipped: keywords.length - jobs.length});
+  const {total, waiting} = res.at(-1).results[0];
+  return json({id: res[0].results[0].id, jobs: total, skipped: keywords.length - total,
+    queued: total - waiting, waiting});
 }
 
 // Stop a client's runs that still have work: keywords not yet checked are dropped (nothing was spent

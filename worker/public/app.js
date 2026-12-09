@@ -516,7 +516,10 @@ async function runChecks() {
     const r = await api(`/api/clients/${c.id}/runs`, {method: 'POST', body: JSON.stringify({month, geo: geo || undefined})});
     if (cur !== c) return;
     if (c.month === month) await reload();
-    setText('runMsg', `Started ${plural(r.jobs, 'keyword')} for ${monthName(month)}. The first results show within a minute.`);
+    const started = `Started ${plural(r.queued, 'keyword')} for ${monthName(month)}.`;
+    const waiting = r.waiting ? ` ${plural(r.waiting, 'keyword')} ${r.waiting === 1 ? 'is' : 'are'} waiting for a location.` : '';
+    const timing = r.queued ? ' The first results show within a minute.' : '';
+    setText('runMsg', started + waiting + timing);
   } catch (err) {
     if (!(err instanceof SignedOut)) setText('runMsg', err.message);
   } finally {
