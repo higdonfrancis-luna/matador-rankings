@@ -178,23 +178,43 @@ async function showClients() {
 }
 
 // ---------- Adding many clients at once ----------
-let sheets = [];   // the files under review: {file, csv, saved}
+let sheets = [];     // the files under review: {file, csv, info, error, saved}
+let selection = 0;   // bumps with every file choice; an answer for an older choice is ignored
 
 // A starting name from the file name; the team corrects it in the table.
 const nameFromFile = file => file.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+// While sheets are being read or saved, nothing on the screen can be changed: what is saved is exactly what was shown.
+function lockBulk(locked) {
+  $('bulkFiles').disabled = $('bulkClose').disabled = locked;
+  sheets.forEach((s, i) => {
+    if (!s.info) return;
+    const form = $('bulkForm');
+    form.elements[`name${i}`].disabled = form.elements[`domain${i}`].disabled = locked || s.saved;
+  });
+  $('bulkSave').disabled = locked || !sheets.some(s => s.info && !s.saved);
+}
+
 async function reviewSheets(files, mine) {
+  const chosen = ++selection;
+  sheets = [];
+  $('bulkWrap').hidden = true;
+  lockBulk(true);
   setText('bulkMsg', `Reading ${plural(files.length, 'sheet')}...`);
-  $('bulkSave').disabled = true;
   const read = [];
   for (const f of files) {
-    const csv = await f.text();
-    let info = null, error = '';
-    try { info = await api('/api/clients/preview', {method: 'POST', body: JSON.stringify({csv})}); }
-    catch (err) { if (err instanceof SignedOut) return; error = err.message; }
+    // Each file stands alone: one that cannot be opened or read is listed as skipped and the rest carry on.
+    let csv = '', info = null, error = '';
+    try {
+      csv = await f.text();
+      info = await api('/api/clients/preview', {method: 'POST', body: JSON.stringify({csv})});
+    } catch (err) {
+      if (err instanceof SignedOut) return;
+      error = err instanceof DOMException ? 'This file could not be opened. Choose it again.' : err.message;
+    }
     read.push({file: f.name, csv, info, error, saved: false});
   }
-  if (mine !== view) return;
+  if (mine !== view || chosen !== selection) return;
   sheets = read;
   $('bulkRows').innerHTML = sheets.map((s, i) => s.info
     ? `<tr><td class="muted">${esc(s.file)}</td>
@@ -204,8 +224,8 @@ async function reviewSheets(files, mine) {
         <td id="bulkState${i}" class="muted">Ready</td></tr>`
     : `<tr><td class="muted">${esc(s.file)}</td><td colspan="4" class="err">${esc(s.error)}</td><td class="muted">Skipped</td></tr>`).join('');
   $('bulkWrap').hidden = false;
+  lockBulk(false);
   const good = sheets.filter(s => s.info).length;
-  $('bulkSave').disabled = !good;
   setText('bulkMsg', good === sheets.length ? `${plural(good, 'sheet')} ready to save.`
     : `${good} of ${sheets.length} can be saved. The others could not be read.`);
 }
@@ -213,19 +233,18 @@ async function reviewSheets(files, mine) {
 // Saves one client at a time, so one problem sheet never holds up the rest; a row that fails says why and can be saved again.
 async function saveSheets(mine) {
   const form = $('bulkForm');
-  const btn = $('bulkSave');
-  btn.disabled = true;
+  // Everything to be saved is fixed here, before the first request, and the screen is locked until the last one ends.
+  const approved = sheets.map((s, i) => ({s, i, name: s.info ? form.elements[`name${i}`].value : '', domain: s.info ? form.elements[`domain${i}`].value : ''}))
+    .filter(row => row.s.info && !row.s.saved);
+  lockBulk(true);
   let saved = 0, failed = 0;
-  for (const [i, s] of sheets.entries()) {
-    if (!s.info || s.saved) continue;
+  for (const {s, i, name, domain} of approved) {
     const cell = $(`bulkState${i}`);
     cell.className = 'muted'; cell.textContent = 'Saving...';
     try {
-      const r = await api('/api/clients', {method: 'POST', body: JSON.stringify({
-        name: form.elements[`name${i}`].value, domain: form.elements[`domain${i}`].value, csv: s.csv})});
-      if (mine !== view) return;
+      const r = await api('/api/clients', {method: 'POST', body: JSON.stringify({name, domain, csv: s.csv})});
       s.saved = true; saved++;
-      form.elements[`name${i}`].disabled = form.elements[`domain${i}`].disabled = true;
+      if (mine !== view) return;
       cell.innerHTML = `<a href="#/client/${r.id}">Saved</a>`;
     } catch (err) {
       if (err instanceof SignedOut || mine !== view) return;
@@ -233,7 +252,7 @@ async function saveSheets(mine) {
       cell.className = 'err'; cell.textContent = err.message;
     }
   }
-  btn.disabled = !sheets.some(s => s.info && !s.saved);
+  lockBulk(false);
   setText('bulkMsg', `${plural(saved, 'client')} saved.` + (failed ? ` ${failed} need a fix: correct the row and press Save all again.` : ''));
 }
 
