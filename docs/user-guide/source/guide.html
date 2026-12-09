@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Matador Rankings User Guide</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+@page{size:Letter;margin:0.6in 0.65in 0.7in}
+@page:first{margin:0}
+:root{--red:#C62828;--logo:#CC3300;--dark:#151210;--ink:#1a1a1a;--ink2:#555;--line:#E5E5E5;--soft:#F5F5F4}
+*{box-sizing:border-box}
+body{margin:0;font:10.6pt/1.5 'DM Sans',system-ui,sans-serif;color:var(--ink)}
+.cover{height:11in;background:var(--dark);color:#fff;padding:0.9in 0.85in;display:flex;flex-direction:column;page-break-after:always}
+.cover img{width:2.6in}
+.cover .tag{letter-spacing:.18em;font-weight:600;font-size:11pt;color:#d6d0cc;margin-top:14px}
+.cover h1{font-size:40pt;line-height:1.08;margin:1.7in 0 16px}
+.cover p.lead{font-size:14pt;color:#d6d0cc;max-width:5.6in;margin:0}
+.cover .bar{width:1.1in;height:6px;background:var(--logo);border-radius:3px;margin:28px 0}
+.cover .foot{margin-top:auto;color:#a59d98;font-size:10pt;line-height:1.6}
+section{page-break-before:always}
+section.cont{page-break-before:auto}
+.kicker{color:var(--logo);font-weight:700;letter-spacing:.14em;font-size:9pt;text-transform:uppercase;margin:0 0 4px}
+h2{font-size:21pt;line-height:1.15;margin:0 0 10px}
+h3{font-size:12.5pt;margin:18px 0 4px}
+p{margin:0 0 8px}
+ul,ol{margin:4px 0 10px;padding-left:20px}
+li{margin-bottom:3px}
+.ui{background:#F0F0EF;border:1px solid #E0DEDC;border-radius:4px;padding:0 5px;font-weight:600;white-space:nowrap}
+figure{margin:10px 0 14px;break-inside:avoid}
+figure img{width:100%;display:block;border:1px solid var(--line);border-radius:8px}
+figcaption{font-size:9pt;color:var(--ink2);margin-top:5px}
+.crop{max-height:3.1in;overflow:hidden;border:1px solid var(--line);border-radius:8px;position:relative}
+.crop img{border:0;border-radius:0}
+.crop::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,#fff)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.side{display:grid;grid-template-columns:1.25fr 1fr;gap:20px;align-items:start}
+.box{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:12px 0;break-inside:avoid}
+.why{background:#FFF4E0;border:1px solid #F0D9A8;border-radius:10px;padding:12px 16px;margin:12px 0;break-inside:avoid}
+.why b.t{color:#8a4b00;display:block;margin-bottom:2px}
+.try{background:#E8F5E9;border:1px solid #C8E6C9;border-radius:10px;padding:12px 16px;margin:12px 0;break-inside:avoid}
+.try b.t{color:#2E7D32;display:block;margin-bottom:2px}
+.steps{list-style:none;padding:0;counter-reset:s;margin:8px 0}
+.steps li{counter-increment:s;position:relative;padding-left:34px;margin-bottom:9px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:23px;height:23px;border-radius:50%;background:var(--logo);color:#fff;font-weight:700;font-size:10pt;display:flex;align-items:center;justify-content:center}
+table{width:100%;border-collapse:collapse;margin:8px 0 12px;font-size:9.8pt;break-inside:avoid}
+th{text-align:left;font-size:8.5pt;letter-spacing:.06em;text-transform:uppercase;color:#6f6f6f;border-bottom:1.5px solid #ccc;padding:6px 8px}
+td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
+td:first-child{font-weight:600;white-space:nowrap}
+.toc{columns:2;column-gap:30px;padding:0;list-style:none}
+.toc li{padding:5px 0;border-bottom:1px solid var(--line)}
+.toc b{color:var(--logo);display:inline-block;width:22px}
+.phone{width:2.1in;border-radius:14px}
+.small{font-size:9.2pt;color:var(--ink2)}
+</style></head><body>
+
+<div class="cover">
+  <img src="img/matador-logo-white.png" alt="Matador Solutions">
+  <div class="tag">RANKINGS</div>
+  <h1>Matador Rankings<br>User Guide</h1>
+  <div class="bar"></div>
+  <p class="lead">How to use it, how it works under the hood, and why we built it the way we did.</p>
+  <div class="foot">December 2026<br>Every screen in this guide uses made-up example data. Firm names, websites and rankings are not real.</div>
+</div>
+
+<section style="page-break-before:auto">
+<p class="kicker">Welcome</p>
+<h2>Rankings you can trust, without the busywork</h2>
+<p>Matador Rankings checks where each client ranks on Google for every keyword in their rank sheet. It searches from the city or ZIP code in the sheet's GEO column, double checks anything that looks like a drop, and hands the sheet back in its usual layout with the new month filled in.</p>
+<p>It replaces manual rank checks and the old Chrome extension. The big goal: <b>no more false 50s</b>, and a clear record behind every number so you can always answer "why did this change?"</p>
+
+<div class="box"><b>Every keyword ends up in one of three places</b>
+<table><tr><th>What you see</th><th>What it means</th><th>What goes in the sheet</th></tr>
+<tr><td>#1 to #50</td><td>The client's site was found at that position.</td><td>That number</td></tr>
+<tr><td>Not in top 50</td><td>Google's results were checked all the way through and the client was not there. A new 50 is always double checked.</td><td>50</td></tr>
+<tr><td>Not recorded</td><td>The search was interrupted, or the checks kept disagreeing.</td><td>Nothing changes</td></tr></table>
+</div>
+
+<h3>The six-step quick start</h3>
+<ol class="steps">
+<li><b>Download the rank sheet as a CSV.</b> In Google Sheets, open the Keywords tab, then <span class="ui">File</span> <span class="ui">Download</span> <span class="ui">Comma-separated values</span>.</li>
+<li><b>Add the client</b> with <span class="ui">Add client</span>, or many at once with <span class="ui">Add many clients</span>.</li>
+<li><b>Confirm any flagged locations</b> by typing a city or ZIP, pressing <span class="ui">Find</span>, then <span class="ui">Use this</span>.</li>
+<li><b>Run the checks</b> for the month, for all locations or just one.</li>
+<li><b>Let it work.</b> You can close the page. Possible drops get an automatic second look about 3 hours later.</li>
+<li><b>Export</b> the month with the export button at the top of the client page.</li>
+</ol>
+
+<h3>What is inside</h3>
+<ul class="toc">
+<li><b>1</b>Signing in and the Clients page</li>
+<li><b>2</b>Adding clients</li>
+<li><b>3</b>Locations: why we never guess</li>
+<li><b>4</b>Running checks</li>
+<li><b>5</b>Reading your results</li>
+<li><b>6</b>The double check</li>
+<li><b>7</b>The proof behind every number</li>
+<li><b>8</b>Exporting and automatic checks</li>
+<li><b>9</b>Why we built it this way</li>
+<li><b>10</b>Tips and troubleshooting</li>
+</ul>
+</section>
+
+<section>
+<p class="kicker">1 · Getting in</p>
+<h2>Signing in and the Clients page</h2>
+<p>Open the Matador Rankings address and enter the team password. Your Matador Rankings contact shares the password with you directly; it is never written in guides or emails like this one. Once you sign in, that device stays signed in for 30 days. It works on a computer or a phone.</p>
+<figure><img src="img/02-clients.png"><figcaption>The Clients page. Each card shows the website, the number of keywords, the latest month checked, any automatic schedule, and anything that needs you, like locations to confirm.</figcaption></figure>
+<p>Click any card to open that client. Use <span class="ui">Sign Out</span> in the top right when you are on a shared computer.</p>
+
+<p class="kicker" style="margin-top:22px">2 · Adding clients</p>
+<h2>Add one client</h2>
+<ol class="steps">
+<li>Click <span class="ui">Add client</span>.</li>
+<li>Fill in <b>Client name</b> and <b>Website</b> (just the domain, like sampleinjurylaw.com).</li>
+<li>Fill in <b>Name on Google Maps</b> exactly as the business shows on Google. This is how the tool spots the client in the map pack.</li>
+<li>Choose the CSV under <b>Rank sheet (CSV)</b> and click <span class="ui">Save client</span>.</li>
+</ol>
+<figure><img src="img/03-add-client.png"><figcaption>The Add client form, filled in.</figcaption></figure>
+<p class="small">Adding a client never runs a search and never costs anything. Two clients cannot share the same name.</p>
+
+</section>
+
+<section>
+<h2>Add many clients at once</h2>
+<p>Click <span class="ui">Add many clients</span> and choose all the rank sheets in one go. Each file becomes a row you can check before saving.</p>
+<figure><img src="img/04-add-many.png"><figcaption>Two sheets ready to save and one file skipped because it is not a rank sheet.</figcaption></figure>
+<ul>
+<li>The client name comes from the file name, so tidy it up if needed.</li>
+<li>Type the website in any row where it is blank.</li>
+<li>Click <span class="ui">Save all</span>. Each row turns to <b>Saved</b> or tells you what to fix. Fix it and press Save all again; only the unsaved rows are sent.</li>
+<li>While saving, the screen locks until the last sheet is done, so nothing gets mixed up.</li>
+</ul>
+<div class="why"><b class="t">What makes a file a rank sheet?</b>It needs a <b>GEO</b> column and a <b>Primary Keywords</b> column, plus month columns like <b>Nov '26</b>. Last month's numbers in the sheet become the starting point the tool compares against.</div>
+<div class="try"><b class="t">Try this</b>If a sheet is skipped, open it and check the header row on the Keywords tab. Downloading from a different tab (like a summary tab) is the most common cause.</div>
+</section>
+
+<section>
+<p class="kicker">3 · Locations</p>
+<h2>Why we never guess a location</h2>
+<p>Rankings change a lot from one city to the next. A firm can be #2 in Arlington and #19 a few miles away. So every GEO in the sheet is matched to a real Google location, and if there is no exact match, the tool <b>asks you instead of guessing</b>. A wrong guess would quietly produce wrong numbers for every keyword in that area.</p>
+<figure><img src="img/06-confirm-location.png"><figcaption>"Mid-Cities, TX" is not a place Google knows, so it is flagged. Typing the ZIP 76011 and pressing Find shows the match.</figcaption></figure>
+<ol class="steps">
+<li>Under <b>Locations to confirm</b>, type a city or ZIP code and press <span class="ui">Find</span>.</li>
+<li>Pick the right match from the list. <span class="ui">Use this</span> stays grey until you do, so a wrong place cannot be saved by accident.</li>
+<li>Click <span class="ui">Use this</span>. Keywords that were waiting on that location start checking right away.</li>
+</ol>
+<figure><img src="img/07-location-saved.png"><figcaption>Saved. Open "Where each location is searched from" to see every location, and click Change to fix one.</figcaption></figure>
+<div class="try"><b class="t">Try this</b>
+<ul style="margin-bottom:0">
+<li>Nothing found for a neighborhood or region? Try the ZIP code of the area's center, or the nearest real city.</li>
+<li>Seeing the wrong state? Type the city with its state, like "Springfield Illinois."</li>
+<li>Nationwide GEOs like "USA" search without a city, on purpose.</li>
+</ul></div>
+</section>
+
+<section>
+<p class="kicker">4 · Running checks</p>
+<h2>Running checks</h2>
+<div class="side">
+<div>
+<ol class="steps">
+<li>Pick the <b>Month</b> you are reporting on.</li>
+<li>Under <b>Keywords</b>, leave it on <b>All locations</b> or pick one location.</li>
+<li>Click <span class="ui">Run checks</span>. A window shows exactly how many keywords will be checked and about how many searches that uses.</li>
+<li>Click <span class="ui">Run checks</span> again to start, or <span class="ui">Cancel</span> if you pressed by accident.</li>
+</ol>
+</div>
+<figure style="margin-top:0"><img src="img/08-run-confirm.png"><figcaption>Nothing runs until you confirm.</figcaption></figure>
+</div>
+<p>The progress bar fills as keywords settle. <b>You can close the page or the laptop.</b> Checks keep running on their own, and the page updates in place when you come back, so typing and clicking are never interrupted.</p>
+<figure><div class="crop" style="max-height:2.9in"><img src="img/11-needs-attention.png"></div><figcaption>Mid-run: 9 of 13 done, and 4 possible drops waiting for their second check. Stop checks appears while anything is running.</figcaption></figure>
+<h3>Stopping</h3>
+<p><span class="ui">Stop checks</span> skips every keyword that has not started yet (no cost) and cancels waiting rechecks, for that client in any month. Searches already in progress finish and keep their results, which can take up to a minute on a big client. Stopped keywords are simply not recorded; run checks again to include them.</p>
+<div class="why"><b class="t">Why start with one location?</b>It is the quickest way to see results and get comfortable. Each keyword uses 1 to 6 searches depending on how deep it has to look, so a 200-keyword client uses several hundred searches.</div>
+</section>
+
+<section>
+<p class="kicker">5 · Results</p>
+<h2>Reading your results</h2>
+<figure><div class="crop" style="max-height:7.9in"><img src="img/12-results.png"></div><figcaption>A finished run. Tiles at the top, filters, then every keyword.</figcaption></figure>
+</section>
+
+<section>
+<h3 style="margin-top:0">The four tiles</h3>
+<table><tr><th>Tile</th><th>What it counts</th></tr>
+<tr><td>Top 3</td><td>Keywords in positions 1 to 3 this month.</td></tr>
+<tr><td>Moved up</td><td>Keywords that improved on last month.</td></tr>
+<tr><td>Confirmed drops</td><td>Drops that passed the double check. These are real.</td></tr>
+<tr><td>Needs attention</td><td>Rechecks still waiting, "Results unstable," and keywords waiting for a location.</td></tr></table>
+<h3>The table</h3>
+<ul>
+<li><b>Last</b> is last month's confirmed rank (from the sheet, or from the tool if it checked last month).</li>
+<li><b>This check</b> is this month's confirmed rank, or the keyword's status if it is not settled yet.</li>
+<li><b>Change</b> says Up, Down, No change, or First check for a brand-new keyword.</li>
+<li><b>Map pack</b> shows #1 to #3 when the client appears in Google's three-business map box on page one. A dash means they were not in it.</li>
+</ul>
+<p>Use the <span class="ui">Drops</span>, <span class="ui">Gains</span> and <span class="ui">Needs attention</span> filters to focus. Click any row to open its proof (section 7).</p>
+<h3>Every status at a glance</h3>
+<table><tr><th>What you see</th><th>Meaning</th><th>What to do</th></tr>
+<tr><td>#5</td><td>Confirmed rank</td><td>Nothing</td></tr>
+<tr><td>Not in top 50</td><td>Confirmed absent from Google's results</td><td>Nothing; exported as 50</td></tr>
+<tr><td>Waiting</td><td>Queued for its first check</td><td>Wait a few seconds</td></tr>
+<tr><td>Checking</td><td>A search is running now</td><td>Wait</td></tr>
+<tr><td>Recheck (time)</td><td>Looked like a drop; second check at that time</td><td>Come back after that time</td></tr>
+<tr><td>Results unstable</td><td>Checks kept disagreeing</td><td>Last month's number stays; worth a manual look</td></tr>
+<tr><td>Choose location</td><td>Its GEO needs a decision</td><td>Confirm it under Locations to confirm</td></tr>
+<tr><td>Stopped</td><td>Someone stopped the run first</td><td>Run checks again to include it</td></tr>
+<tr><td>Not checked</td><td>Not part of this month's checks yet</td><td>Run checks for its location</td></tr></table>
+</section>
+
+<section>
+<p class="kicker">6 · The double check</p>
+<h2>How the double check stops false 50s</h2>
+<p>Google's results shift from minute to minute. When we tested, the same keyword came back <b>#3, #21, #39, then #3</b> within a few minutes. A tool that searches once will sometimes catch a bad moment and record a drop that never happened. That is exactly where the old false 50s came from.</p>
+<p>So Matador Rankings never trusts a single bad-looking search:</p>
+<table><tr><th>Situation</th><th>What happens</th></tr>
+<tr><td>Gains, holds, small moves</td><td>Recorded right away.</td></tr>
+<tr><td>A possible drop</td><td>Checked again about <b>3 hours later</b>. A possible drop means: down more than 10 places, out of the top 3, off page one, or not found at all.</td></tr>
+<tr><td>Two checks agree</td><td>Within 3 positions of each other counts as agreeing. The recorded rank is their average.</td></tr>
+<tr><td>Checks disagree</td><td>A third check breaks the tie.</td></tr>
+<tr><td>Still disagreeing</td><td>Marked <b>Results unstable</b>. Nothing is recorded, and last month's number stays.</td></tr></table>
+<div class="why"><b class="t">Why 3 hours?</b>Two searches a few seconds apart often hit the same temporary wobble. Waiting a few hours gives Google time to settle, so two agreeing checks really mean something.</div>
+<div class="why"><b class="t">Why does "not found" need extra proof?</b>Recording a 50 is a big claim, so a "not found" only counts after the tool has looked all the way through Google's results, and a new one is always checked a second time. A shallow look that saw 43 results cannot prove a page at #48 is gone, so it does not get a vote.</div>
+<div class="box"><b>A real example from our first live run</b><br>One keyword read #8, then #2, then #9 over six hours and was confirmed at #9. Another read #34, #42, then not found, and was left as Results unstable rather than guessing. Without the double check, either could have landed in a report as a big swing.</div>
+
+</section>
+
+<section>
+<p class="kicker">7 · Proof</p>
+<h2>The proof behind every number</h2>
+<p>Click any checked keyword to open its proof. It shows every check: when it ran, what it found, how many searches it took, whether the client was in the map pack, the client's page that ranked, and the top 10 sites Google showed, with the client in bold.</p>
+<div class="two">
+<figure><div class="crop" style="max-height:3.6in"><img src="img/15-proof-two-checks.png"></div><figcaption>A confirmed drop: #35, then #33 three hours later, recorded as #34.</figcaption></figure>
+<figure><div class="crop" style="max-height:3.6in"><img src="img/17-proof-unstable.png"></div><figcaption>Results unstable: #28, #11, then #40. Nothing recorded; last month's #15 stays.</figcaption></figure>
+</div>
+<div class="try"><b class="t">Try this</b>
+<ul style="margin-bottom:0">
+<li>When a client asks why a number changed, open the proof and walk them through what Google actually showed.</li>
+<li>If the ranking page is not the one you expected (a blog post instead of the practice page), that is a useful SEO finding in itself.</li>
+<li>For a Results unstable keyword, do a quick manual search from that city and use your judgment. Google itself is undecided about that keyword right now.</li>
+</ul></div>
+
+
+</section>
+
+<section>
+<p class="kicker">8 · Export and schedules</p>
+<h2>Exporting your sheet</h2>
+<p>Click the export button at the top of the client page, for example <span class="ui">Export December 2026 CSV</span>. You get the rank sheet back in its original layout. Open it in Google Sheets or paste the month column into the client's sheet.</p>
+<ul>
+<li>Only the checked month's cells for confirmed keywords change. Everything else is exactly as you uploaded it.</li>
+<li>Earlier months checked in the tool stay in the file, so December is still there when you export January.</li>
+<li>"Not in top 50" goes in as <b>50</b>. Keywords that were not recorded (unstable, stopped, not checked) are left as they were, so you never get a made-up number.</li>
+<li>Use the <b>Month</b> box to view or export any earlier month.</li>
+</ul>
+<h2 style="margin-top:22px">Automatic checks (optional)</h2>
+<figure><img src="img/19-schedule.png"><figcaption>A client set to be checked every Monday.</figcaption></figure>
+<ol class="steps">
+<li>On a client's page, set <b>Automatic checks</b> to <b>Every week</b> or <b>Every month</b> and pick the day.</li>
+<li>Click <span class="ui">Save schedule</span>. From 6 AM Central on that day, the tool checks every keyword for the current month on its own.</li>
+<li>To go back to running by hand, choose <b>Off (run by hand)</b> and save.</li>
+</ol>
+<div class="why"><b class="t">Good to know</b>Every client starts on Off. Saving a schedule never starts a run that same day; the first run is the next time that day comes around. Scheduled runs spend searches without a confirmation window, so turn them on only for clients you want checked automatically. Weekly clients use about four times the searches of monthly ones.</div>
+</section>
+
+<section style="font-size:9.9pt">
+<p class="kicker">9 · The thinking behind it</p>
+<h2>Why we built it this way</h2>
+<h3>We tested three search providers side by side</h3>
+<p>Before writing the tool, we ran the same keywords through three services that read Google results for software:</p>
+<table><tr><th>Provider</th><th>What we saw</th></tr>
+<tr><td>Serper</td><td>Used by the old extension. Results swung wildly: #3, #21, #39, #3 for one keyword within minutes.</td></tr>
+<tr><td>DataForSEO</td><td>Returned Google's forwarding links instead of real website addresses, plus spam results. Hard to match reliably.</td></tr>
+<tr><td>SerpApi</td><td><b>The most consistent</b>, with real result links, usually in 1 to 2 seconds per search. This is what Matador Rankings uses.</td></tr></table>
+
+<h3>Does SerpApi's caching hide week-to-week changes?</h3>
+<p>Great question, and the answer is no. SerpApi can keep a copy of an identical search for about an hour and replay it. Matador Rankings <b>turns that off on every single search</b>, so every check is a fresh, live search of Google. On top of that, rechecks happen about 3 hours later, well outside any cache window. A change from one week to the next is always a real change in what Google showed.</p>
+
+<h3>Google facts that shape the design</h3>
+<ul>
+<li><b>Google shows 10 results a page.</b> It stopped honoring the "100 results per page" setting in September 2025, so the tool reads up to 5 pages, one at a time.</li>
+<li><b>Five pages is not 50 results.</b> Google usually serves only about 41 to 48 unique results across 5 pages, because it repeats and folds some together. So "Not in top 50" really means "not anywhere in what Google served."</li>
+<li><b>Google sometimes hides the real link</b> behind its own redirect. The tool falls back to the displayed address so the client is still recognized.</li>
+<li><b>Location changes everything.</b> That is why every search runs from the sheet's GEO, and why unclear locations are always confirmed by a person.</li>
+</ul>
+
+<h3>Why "50" now means truly not found</h3>
+<p>The old 50s often meant "one search did not see the client." Now a 50 is only recorded after the tool has gone all the way through Google's results, and a new 50 must be confirmed by a second check hours later. Interrupted searches are never recorded and never counted.</p>
+
+<h3>About the map pack</h3>
+<p>Today the tool shows whether the client appears in the three-business map box on page one of Google, searched from the sheet's GEO location. Manual map checks on your own computer (in incognito or on a VPN) show the map from wherever that computer appears to be, so the two can differ. Full map rankings, measured from a chosen point or a grid of points, are coming once we agree on how Matador wants them measured.</p>
+</section>
+
+<section>
+<p class="kicker">10 · Help</p>
+<h2>Tips and troubleshooting</h2>
+<table><tr><th>If you see...</th><th>Try this</th></tr>
+<tr><td>A keyword says Recheck with a time</td><td>Nothing to do. Come back after that time and it will be confirmed or marked unstable.</td></tr>
+<tr><td>Results unstable</td><td>Open the proof. Do a quick manual search from that city if it matters for a report. Last month's number stays in the meantime.</td></tr>
+<tr><td>Run checks says the location must be confirmed first</td><td>Scroll up to Locations to confirm and pick the place with Find and Use this.</td></tr>
+<tr><td>"These keywords are already being checked"</td><td>A run is already in progress for them. Wait for it to finish, or Stop and start again.</td></tr>
+<tr><td>"This page is out of date. Refresh it"</td><td>Someone (maybe you, in another tab) changed something. Refresh and confirm the run again.</td></tr>
+<tr><td>A banner says a new version is ready</td><td>Click Refresh now. Nothing you have running is affected.</td></tr>
+<tr><td>The page says checks are paused</td><td>The search service asked us to slow down. Checks pick up again on their own and nothing is lost.</td></tr>
+<tr><td>A sheet is Skipped in Add many clients</td><td>Make sure it was downloaded from the Keywords tab and has GEO and Primary Keywords columns.</td></tr>
+<tr><td>A rank looks different from your own search</td><td>Check the location in the proof's header. Your own search uses your location and history; the tool searches clean, from the sheet's GEO.</td></tr>
+<tr><td>"Wrong password" or signed out</td><td>Ask your Matador Rankings contact for the current team password.</td></tr></table>
+
+<h3>Habits that work well</h3>
+<ul>
+<li><b>Run early in the month.</b> Possible drops need about 3 hours for their second check, so give the run a little breathing room before a report is due.</li>
+<li><b>New client? Run one location first</b> to make sure the website and map name match, then run the rest.</li>
+<li><b>Get the Google Maps name exact.</b> If the map pack column shows dashes where you know the client appears, the name or website on the client is the first thing to check.</li>
+<li><b>Lean on the proof.</b> It is the fastest way to explain any number to a client, in plain terms.</li>
+</ul>
+<div class="box" style="margin-top:18px"><b>Questions or ideas?</b> Reach out to your Matador Rankings contact. Feedback from the team is how this tool keeps getting better.</div>
+</section>
+</body></html>
