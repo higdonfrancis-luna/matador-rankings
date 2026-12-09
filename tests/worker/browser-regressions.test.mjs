@@ -1,6 +1,5 @@
 // From the repo root, install the Worker dependencies and the test browser:
 // npm ci --prefix worker
-// npm install --prefix worker --no-save --package-lock=false playwright@1.62.1
 // npm exec --prefix worker -- playwright install chromium
 // node --test tests/worker/browser-regressions.test.mjs
 import assert from 'node:assert/strict';
@@ -65,7 +64,8 @@ async function holdNextResponse(page, path) {
   }
   page.on('requestfinished', settle);
   page.on('requestfailed', settle);
-  await page.route('**' + path, async route => {
+  // Matched on the path alone, because refreshes now carry the month on screen as a query.
+  await page.route(url => url.pathname === path, async route => {
     try {
       const fetched = await route.fetch();
       held.resolve();
@@ -86,7 +86,7 @@ test('a response arriving during Run confirmation cannot change the authorized m
   const path = '/api/clients/' + id;
   const poll = await holdNextResponse(page, path);
   t.after(poll.release);
-  await page.clock.fastForward(11000);
+  await page.clock.fastForward(61000);   // a page with only a recheck waiting refreshes once a minute
   await poll.held;
   await page.getByLabel('Month').fill('2027-06');
   await page.getByLabel('Keywords').selectOption('USA');
@@ -113,6 +113,8 @@ test('late keyword proof stays closed after returning to All clients', { timeout
   t.after(proof.release);
   await page.getByText('first keyword', { exact: true }).click();
   await proof.held;
+  // The proof window now opens at once and says it is loading, so it is closed before leaving the page.
+  await page.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: /All clients/ }).or(page.getByRole('link', { name: /All clients/ })).click();
   await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
   proof.release();

@@ -16,11 +16,20 @@ export const zip = {
 };
 export const password = 'local-test-only';
 
+// The made-up places the stand-in for Google's location list knows.
+export const places = [zip,
+  { name: '85016', country_code: 'US', target_type: 'Postal Code', canonical_name: '85016,Arizona,United States', reach: 422000 },
+  { name: 'Biltmore Forest', country_code: 'US', target_type: 'City', canonical_name: 'Biltmore Forest,North Carolina,United States', reach: 12000 },
+  { name: 'Springfield', country_code: 'US', target_type: 'City', canonical_name: 'Springfield,Illinois,United States', reach: 1400000 },
+  { name: 'Shelbyville', country_code: 'US', target_type: 'City', canonical_name: 'Shelbyville,Illinois,United States', reach: 20000 },
+];
+
 function provider(request, search) {
   const url = new URL(request.url);
   if (url.hostname === 'serpapi.com') {
     if (url.pathname === '/locations.json') {
-      return Response.json(url.searchParams.get('q')?.includes(zip.name) ? [zip] : []);
+      const q = (url.searchParams.get('q') || '').toLowerCase();
+      return Response.json(places.filter(p => p.canonical_name.toLowerCase().includes(q)));
     }
     if (url.pathname === '/search.json') {
       return search(url.searchParams);
@@ -53,7 +62,8 @@ export async function startApp({ search = () => Response.json({ organic_results:
   const runtime = new Miniflare(convertV4MiniflareOptions({
     name: 'rankings-regression-test', modules: true, script: bundle.outputFiles[0].text,
     compatibilityDate: '2026-11-01', cf: false, d1Databases: ['DB'],
-    bindings: { TEAM_PASSWORD: password, SESSION_SECRET: 'fixture-secret', SERPAPI_KEY: 'fixture-key' },
+    // A real cron tick keeps working for most of a minute; tests use a short one.
+    bindings: { TEAM_PASSWORD: password, SESSION_SECRET: 'fixture-secret', SERPAPI_KEY: 'fixture-key', TICK_BUDGET_MS: '300' },
     serviceBindings: { ASSETS: asset }, outboundService: request => provider(request, search),
   }));
   try {

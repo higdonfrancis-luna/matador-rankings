@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {checkKeyword, resultHost, matchesDomain} from '../src/engine.js';
 import {needsRecheck, decide} from '../src/confirm.js';
+import {serpApiFetcher} from '../src/serpapi.js';
 
 // Fake SerpApi pages shaped like real responses. Fictional sites only.
 function serp({perPage = [10, 10, 10, 10, 10, 10], clientAt = null, gotoAt = [], places = [], errorAt = null, failAt = null}) {
@@ -153,4 +154,25 @@ test('a failed check does not use up one of the three votes', () => {
   assert.equal(decide(5, [ok(16), fail, ok(5)]).status, 'recheck', 'two real results that disagree get a third');
   assert.deepEqual(decide(5, [ok(16), fail, ok(5), ok(6)]), {status: 'confirmed', rank: 6, checks: 3});
   assert.equal(decide(5, [ok(16), fail, ok(5), fail, fail]).status, 'unresolved', 'but not forever');
+});
+
+test('a search that times out is not sent again; a dropped connection is retried once', async () => {
+  let calls = 0;
+  const slow = serpApiFetcher('key', {fetcher: async () => { calls++; throw new DOMException('too slow', 'TimeoutError'); }});
+  await assert.rejects(slow({q: 'anything'}), /timed out/);
+  assert.equal(calls, 1, 'the search may have run and been billed, so it is not repeated');
+  calls = 0;
+  const dropped = serpApiFetcher('key', {fetcher: async () => { calls++; throw new TypeError('connection reset'); }});
+  await assert.rejects(dropped({q: 'anything'}), /network error/);
+  assert.equal(calls, 2);
+});
+
+test('a search the provider refuses is reported as throttled, not as a result', async () => {
+  const refused = serpApiFetcher('key', {fetcher: async () => new Response('{"error":"hourly limit"}', {status: 429})});
+  const check = await checkKeyword({keyword: 'anything', location: null, domain: 'examplefirm.com', fetchPage: refused});
+  assert.equal(check.state, 'incomplete');
+  assert.equal(check.throttled, true);
+  const failed = await checkKeyword({keyword: 'anything', location: null, domain: 'examplefirm.com',
+    fetchPage: async () => { throw new Error('boom'); }});
+  assert.equal(failed.throttled, false);
 });

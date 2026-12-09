@@ -2,34 +2,56 @@
 
 import {importSheet, exportSheet} from '../../engine/src/importer.js';
 import {resolveGeo, mainState} from '../../engine/src/locations.js';
+import {SERPAPI} from '../../engine/src/serpapi.js';
 import {signIn, signOutCookie, isSignedIn} from './auth.js';
-import {processDue} from './processor.js';
+import {processDue, PACE_PER_MINUTE} from './processor.js';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {status, headers: {'Content-Type': 'application/json', ...headers}});
 const fail = (message, status = 400) => json({error: message}, status);
 
+const PENDING = `('queued', 'running', 'recheck')`;
+const MONTH = /^\d{4}-\d{2}$/;
+const NO_MONTH = '9999-99';   // sorts after every real month
+const chunks = (list, size) => Array.from({length: Math.ceil(list.length / size)}, (_, i) => list.slice(i * size, (i + 1) * size));
+const isDuplicate = e => /UNIQUE constraint failed/i.test(String(e?.message));
+
+// Google's list of places a search can be made from. Free to query. Returns null when it cannot be reached.
+async function findLocations(q) {
+  try {
+    const r = await fetch(`${SERPAPI}/locations.json?limit=10&q=${encodeURIComponent(q)}`, {signal: AbortSignal.timeout(15000)});
+    if (!r.ok) return null;
+    const list = await r.json();
+    return Array.isArray(list) ? list.filter(l => l.country_code === 'US') : null;
+  } catch { return null; }
+}
+
 const lookupFor = () => {
   const cache = new Map();
   return async q => {
-    if (!cache.has(q)) {
-      const r = await fetch('https://serpapi.com/locations.json?limit=10&q=' + encodeURIComponent(q));
-      cache.set(q, r.ok ? await r.json() : []);
-    }
+    if (!cache.has(q)) cache.set(q, (await findLocations(q)) || []);
     return cache.get(q);
   };
 };
 
 const cleanDomain = d => String(d || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].toLowerCase();
 
-// Last confirmed rank before this month: an earlier run of ours, else the sheet.
-function previousFromSheet(history, month) {
+// Last confirmed rank before a month: our own confirmed result or the sheet's, whichever is more recent.
+function lastBefore(history, month, ours) {
   for (const k of Object.keys(history).filter(k => k < month).sort().reverse()) {
+    if (ours && ours.month >= k) break;
     const c = history[k];
     if (c.kind === 'rank') return c.rank;
     if (c.kind === 'new') return null;
   }
-  return null;
+  return ours ? ours.rank : null;
+}
+
+// Each keyword's most recent rank that we confirmed ourselves in a month before the given one.
+async function confirmedBefore(db, clientId, month) {
+  const rows = (await db.prepare(`SELECT j.keyword_id, r.month, j.rank FROM jobs j JOIN runs r ON r.id = j.run_id
+    WHERE r.client_id = ? AND r.month < ? AND j.status = 'confirmed' ORDER BY r.month, j.id`).bind(clientId, month).all()).results;
+  return new Map(rows.map(r => [r.keyword_id, {month: r.month, rank: r.rank}]));
 }
 
 async function createClient(env, body) {
@@ -41,8 +63,8 @@ async function createClient(env, body) {
   if (!domain) return fail('Website is required (the sheet does not list one)');
 
   const db = env.DB;
-  const client = await db.prepare(`INSERT INTO clients (name, domain, firm_name, sheet_csv) VALUES (?,?,?,?) RETURNING id`)
-    .bind(name, domain, String(body.firmName || name).trim(), String(body.csv)).first();
+  const taken = () => fail(`A client named "${name}" already exists. Open it from the Clients page.`, 409);
+  if (await db.prepare(`SELECT 1 AS found FROM clients WHERE lower(name) = lower(?)`).bind(name).first()) return taken();
 
   const geos = [...new Set(sheet.keywords.map(k => k.geo))];
   const state = mainState(geos);
@@ -53,14 +75,30 @@ async function createClient(env, body) {
     let r;
     try { r = await resolveGeo(g, {lookup, defaultState: state, keyword: kw}); }
     catch { r = {status: 'needs_review', reason: 'Location lookup failed', candidates: []}; }
-    geoRows.push(db.prepare(`INSERT INTO geos (client_id, geo, status, canonical, note, candidates) VALUES (?,?,?,?,?,?)`)
-      .bind(client.id, g, r.status, r.canonical ?? null, r.note || r.reason || null, JSON.stringify(r.candidates || [])));
+    geoRows.push({geo: g, status: r.status, canonical: r.canonical ?? null, note: r.note || r.reason || null,
+      candidates: JSON.stringify(r.candidates || [])});
   }
-  const kwRows = sheet.keywords.map(k => db.prepare(`INSERT INTO keywords (client_id, sheet_row, geo, keyword, history) VALUES (?,?,?,?,?)`)
-    .bind(client.id, k.row, k.geo, k.keyword, JSON.stringify(k.history)));
-  const all = [...geoRows, ...kwRows];
-  for (let i = 0; i < all.length; i += 50) await db.batch(all.slice(i, i + 50));
-  return json({id: client.id, keywords: sheet.keywords.length, months: sheet.months.length});
+  const kwRows = sheet.keywords.map(k => ({row: k.row, geo: k.geo, keyword: k.keyword, history: JSON.stringify(k.history)}));
+
+  // One transaction, so the client arrives complete or not at all. Inside it, the newest client is this one.
+  const mine = `(SELECT MAX(id) FROM clients)`;
+  let res;
+  try {
+    res = await db.batch([
+      db.prepare(`INSERT INTO clients (name, domain, firm_name, sheet_csv) VALUES (?,?,?,?) RETURNING id`)
+        .bind(name, domain, String(body.firmName || name).trim(), String(body.csv)),
+      db.prepare(`INSERT INTO geos (client_id, geo, status, canonical, note, candidates)
+        SELECT ${mine}, json_extract(value, '$.geo'), json_extract(value, '$.status'), json_extract(value, '$.canonical'),
+          json_extract(value, '$.note'), json_extract(value, '$.candidates') FROM json_each(?)`).bind(JSON.stringify(geoRows)),
+      ...chunks(kwRows, 200).map(part => db.prepare(`INSERT INTO keywords (client_id, sheet_row, geo, keyword, history)
+        SELECT ${mine}, json_extract(value, '$.row'), json_extract(value, '$.geo'), json_extract(value, '$.keyword'),
+          json_extract(value, '$.history') FROM json_each(?)`).bind(JSON.stringify(part))),
+    ]);
+  } catch (e) {
+    if (isDuplicate(e)) return taken();   // two people added the same client at the same moment
+    throw e;
+  }
+  return json({id: res[0].results[0].id, keywords: sheet.keywords.length, months: sheet.months.length});
 }
 
 async function listClients(env) {
@@ -68,112 +106,147 @@ async function listClients(env) {
     SELECT c.id, c.name, c.domain,
       (SELECT COUNT(*) FROM keywords k WHERE k.client_id = c.id) AS keywords,
       (SELECT COUNT(*) FROM geos g WHERE g.client_id = c.id AND g.status = 'needs_review') AS geos_to_review,
-      r.id AS run_id, r.month, r.created_at AS run_started, r.finished_at,
-      (SELECT COUNT(*) FROM jobs j WHERE j.run_id = r.id) AS jobs,
-      (SELECT COUNT(*) FROM jobs j WHERE j.run_id = r.id AND j.status IN ('confirmed','unresolved','needs_location')) AS settled
-    FROM clients c LEFT JOIN runs r ON r.id = (SELECT MAX(id) FROM runs WHERE client_id = c.id)
-    ORDER BY c.name`).all()).results;
+      (SELECT month FROM runs WHERE client_id = c.id ORDER BY id DESC LIMIT 1) AS month,
+      (SELECT COUNT(*) FROM jobs j JOIN runs r ON r.id = j.run_id WHERE r.client_id = c.id AND j.status IN ('queued', 'running')) AS checking,
+      (SELECT COUNT(*) FROM jobs j JOIN runs r ON r.id = j.run_id WHERE r.client_id = c.id AND j.status = 'recheck') AS rechecks,
+      (SELECT COUNT(DISTINCT j.keyword_id) FROM jobs j JOIN runs r ON r.id = j.run_id WHERE r.client_id = c.id AND j.status = 'confirmed'
+        AND r.month = (SELECT month FROM runs WHERE client_id = c.id ORDER BY id DESC LIMIT 1)) AS confirmed
+    FROM clients c ORDER BY c.name`).all()).results;
   return json(rows);
 }
 
-async function getClient(env, id) {
+async function getClient(env, id, wanted) {
   const db = env.DB;
   const client = await db.prepare(`SELECT id, name, domain, firm_name, created_at FROM clients WHERE id = ?`).bind(id).first();
   if (!client) return fail('Client not found', 404);
   const geos = (await db.prepare(`SELECT geo, status, canonical, note, candidates FROM geos WHERE client_id = ? ORDER BY geo`).bind(id).all())
     .results.map(g => ({...g, candidates: JSON.parse(g.candidates)}));
-  // A month can hold several runs (one per location, or a rerun). Each keyword shows its latest job that month.
-  const latest = await db.prepare(`SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1`).bind(id).first();
-  const month = latest?.month ?? null;
-  const runs = month ? (await db.prepare(`SELECT id, recheck_minutes, finished_at FROM runs WHERE client_id = ? AND month = ? ORDER BY id`)
-    .bind(id, month).all()).results : [];
-  const active = runs.some(r => !r.finished_at);
-  const run = month ? {month, active, recheck_minutes: runs.at(-1).recheck_minutes,
-    finished_at: active ? null : runs.map(r => r.finished_at).sort().at(-1)} : null;
+  // The month on screen: the one asked for, else the month of the newest run.
+  const newest = await db.prepare(`SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1`).bind(id).first();
+  const month = MONTH.test(wanted || '') ? wanted : newest?.month ?? null;
+  // A month can hold several runs (one per location, or a rerun). Each keyword shows its latest job that month,
+  // and the page works out what is still in progress from those jobs.
+  const ours = await confirmedBefore(db, id, month ?? NO_MONTH);
   const keywords = (await db.prepare(`
-    SELECT k.id, k.sheet_row, k.geo, k.keyword, k.history, j.id AS job_id, j.status, j.rank, j.previous, j.reason, j.map_rank, j.due_at,
-      (SELECT COUNT(*) FROM checks x WHERE x.job_id = j.id) AS checks
+    SELECT k.id, k.geo, k.keyword, k.history, j.id AS job_id, j.status, j.rank, j.previous, j.reason, j.map_rank, j.due_at, j.updated_at
     FROM keywords k LEFT JOIN jobs j ON j.id = (SELECT MAX(j2.id) FROM jobs j2 JOIN runs r2 ON r2.id = j2.run_id
       WHERE j2.keyword_id = k.id AND r2.month = ?)
     WHERE k.client_id = ? ORDER BY k.sheet_row`).bind(month ?? '', id).all()).results
-    .map(k => ({...k, history: JSON.parse(k.history)}));
-  return json({client, geos, run, keywords});
+    .map(({history, previous, ...k}) => ({...k,
+      last: k.job_id ? previous : lastBefore(JSON.parse(history), month ?? NO_MONTH, ours.get(k.id))}));
+  // Work still open in other months, so it is never out of sight.
+  const elsewhere = (await db.prepare(`SELECT r.month, SUM(j.status IN ('queued', 'running')) AS checking, SUM(j.status = 'recheck') AS rechecks
+    FROM jobs j JOIN runs r ON r.id = j.run_id WHERE r.client_id = ? AND r.month != ? AND j.status IN ${PENDING}
+    GROUP BY r.month ORDER BY r.month DESC`).bind(id, month ?? '').all()).results;
+  return json({client, geos, month, elsewhere, keywords, pace: PACE_PER_MINUTE});
+}
+
+async function searchLocations(q) {
+  q = String(q || '').trim();
+  if (q.length < 2) return fail('Type at least two letters or a ZIP code');
+  const found = await findLocations(q);
+  if (found === null) return fail('Could not reach the location list just now. Please try again.', 503);
+  return json({results: found.map(l => ({canonical: l.canonical_name, type: l.target_type || ''}))});
 }
 
 async function setGeo(env, id, body) {
+  const db = env.DB;
+  const geo = String(body.geo ?? '');
   const canonical = String(body.canonical || '').trim();
-  if (!canonical) return fail('Choose a location');
-  const r = await env.DB.prepare(`UPDATE geos SET status = 'ok', canonical = ?, note = 'Chosen by the team' WHERE client_id = ? AND geo = ?`)
-    .bind(canonical, id, String(body.geo)).run();
-  if (!r.meta.changes) return fail('Location not found', 404);
-  // This month's keywords that were waiting on this location can be checked now, and their runs reopen.
-  // Older months stay as they were.
+  if (!canonical) return fail('Choose a location first');
+  const row = await db.prepare(`SELECT 1 AS found FROM geos WHERE client_id = ? AND geo = ?`).bind(id, geo).first();
+  if (!row) return fail("That location is not in this client's sheet", 404);
+
+  // Only places Google knows can be searched from; a mistyped one would make every check fail.
+  const known = await findLocations(canonical);
+  if (known === null) return fail('Could not reach the location list just now. Please try again.', 503);
+  const match = known.find(l => l.canonical_name.toLowerCase() === canonical.toLowerCase());
+  if (!match) return fail(`Google has no location called "${canonical}". Use Find and choose one from the list.`);
+
+  // This month's keywords that were waiting on this location can be checked now: for each keyword its newest
+  // waiting job is queued, unless the keyword is already being checked. Older months and stopped runs stay as they are.
   const waiting = `SELECT j.id FROM jobs j JOIN keywords k ON k.id = j.keyword_id JOIN runs r ON r.id = j.run_id
-    WHERE j.status = 'needs_location' AND k.client_id = ?1 AND k.geo = ?2
-      AND r.month = (SELECT month FROM runs WHERE client_id = ?1 ORDER BY id DESC LIMIT 1)
-      AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.keyword_id = j.keyword_id AND o.status IN ('queued','running','recheck'))`;
-  await env.DB.batch([
-    env.DB.prepare(`UPDATE runs SET finished_at = NULL WHERE id IN (SELECT run_id FROM jobs WHERE id IN (${waiting}))`).bind(id, String(body.geo)),
-    env.DB.prepare(`UPDATE jobs SET status = 'queued', due_at = datetime('now'), reason = NULL, location = ?3 WHERE id IN (${waiting})`)
-      .bind(id, String(body.geo), canonical),
+    WHERE j.status = 'needs_location' AND k.client_id = ? AND k.geo = ? AND r.stopped_at IS NULL
+      AND r.month = (SELECT month FROM runs WHERE client_id = ? ORDER BY id DESC LIMIT 1)
+      AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.keyword_id = j.keyword_id AND o.status IN ${PENDING})
+      AND j.id = (SELECT MAX(n.id) FROM jobs n JOIN runs rn ON rn.id = n.run_id
+        WHERE n.keyword_id = j.keyword_id AND n.status = 'needs_location' AND rn.stopped_at IS NULL AND rn.month = r.month)`;
+  // One transaction: either the location and its waiting keywords all change, or nothing does.
+  const [, requeued] = await db.batch([
+    db.prepare(`UPDATE runs SET finished_at = NULL WHERE id IN (SELECT run_id FROM jobs WHERE id IN (${waiting}))`).bind(id, geo, id),
+    db.prepare(`UPDATE jobs SET status = 'queued', due_at = datetime('now'), reason = NULL, location = ? WHERE id IN (${waiting})`)
+      .bind(match.canonical_name, id, geo, id),
+    // Any other job still waiting on this location was superseded by the one just queued (or by a check already under way).
+    db.prepare(`DELETE FROM jobs WHERE status = 'needs_location'
+      AND keyword_id IN (SELECT id FROM keywords WHERE client_id = ? AND geo = ?)`).bind(id, geo),
+    db.prepare(`UPDATE geos SET status = 'ok', canonical = ?, note = 'Chosen by the team' WHERE client_id = ? AND geo = ?`)
+      .bind(match.canonical_name, id, geo),
   ]);
-  return json({ok: true});
+  return json({ok: true, canonical: match.canonical_name, requeued: requeued.meta.changes});
 }
 
 async function startRun(env, id, body) {
   const db = env.DB;
   const month = String(body.month || '');
-  if (!/^\d{4}-\d{2}$/.test(month)) return fail('Month must look like 2026-12');
+  if (!MONTH.test(month)) return fail('Month must look like 2026-12');
   const keywords = (await db.prepare(`SELECT k.id, k.geo, k.history, g.status AS geo_status, g.canonical,
-      EXISTS (SELECT 1 FROM jobs o WHERE o.keyword_id = k.id AND o.status IN ('queued','running','recheck')) AS open
-    FROM keywords k JOIN geos g ON g.client_id = k.client_id AND g.geo = k.geo WHERE k.client_id = ?`).bind(id).all()).results
+      EXISTS (SELECT 1 FROM jobs o WHERE o.keyword_id = k.id AND o.status IN ${PENDING}) AS open,
+      EXISTS (SELECT 1 FROM jobs o JOIN runs r ON r.id = o.run_id WHERE o.keyword_id = k.id AND o.status = 'needs_location'
+        AND r.month = ? AND r.stopped_at IS NULL) AS waiting
+    FROM keywords k JOIN geos g ON g.client_id = k.client_id AND g.geo = k.geo WHERE k.client_id = ?`).bind(month, id).all()).results
     .filter(k => !body.geo || k.geo === body.geo);
   if (!keywords.length) return fail('No keywords match');
-  // Keywords still being checked are left alone; the rest can start now.
-  const ready = keywords.filter(k => !k.open);
-  if (!ready.length) return fail('These keywords are already being checked');
-  const minutes = Math.max(1, Number(body.recheckMinutes) || Number(env.RECHECK_DELAY_MINUTES || 180));
-  const run = await db.prepare(`INSERT INTO runs (client_id, month, recheck_minutes) VALUES (?,?,?) RETURNING id`).bind(id, month, minutes).first();
-  const earlier = new Map((await db.prepare(`SELECT j.keyword_id, j.rank FROM jobs j JOIN runs r ON r.id = j.run_id
-    WHERE r.client_id = ? AND r.id < ? AND j.status = 'confirmed' ORDER BY j.id`).bind(id, run.id).all()).results.map(r => [r.keyword_id, r.rank]));
-  const stmts = ready.map(k => {
-    const previous = earlier.has(k.id) ? earlier.get(k.id) : previousFromSheet(JSON.parse(k.history), month);
-    const status = k.geo_status === 'ok' ? 'queued' : 'needs_location';
-    return db.prepare(`INSERT INTO jobs (run_id, keyword_id, previous, status, reason, location) VALUES (?,?,?,?,?,?)`)
-      .bind(run.id, k.id, previous, status, status === 'needs_location' ? 'Choose a search location first' : null,
-        status === 'queued' ? k.canonical : null);
+  // Keywords still being checked, or already waiting this month for their location, are left alone; the rest can start now.
+  const ready = keywords.filter(k => !k.open && !(k.geo_status !== 'ok' && k.waiting));
+  if (!ready.length) return fail(keywords.some(k => k.open) ? 'These keywords are already being checked'
+    : 'These keywords are already waiting for their location to be confirmed');
+  const minutes = Number(env.RECHECK_DELAY_MINUTES) > 0 ? Number(env.RECHECK_DELAY_MINUTES) : 180;
+  const ours = await confirmedBefore(db, id, month);
+  const jobs = ready.map(k => {
+    const located = k.geo_status === 'ok';
+    return {k: k.id, p: lastBefore(JSON.parse(k.history), month, ours.get(k.id)), s: located ? 'queued' : 'needs_location',
+      r: located ? null : 'Choose a search location first', l: located ? k.canonical : null};
   });
+  // One transaction: the run and all of its jobs, or nothing. Inside it, the newest run is this one.
+  let res;
   try {
-    for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+    res = await db.batch([
+      db.prepare(`INSERT INTO runs (client_id, month, recheck_minutes) VALUES (?,?,?) RETURNING id`).bind(id, month, minutes),
+      ...chunks(jobs, 200).map(part => db.prepare(`INSERT INTO jobs (run_id, keyword_id, previous, status, reason, location)
+        SELECT (SELECT MAX(id) FROM runs), json_extract(value, '$.k'), json_extract(value, '$.p'), json_extract(value, '$.s'),
+          json_extract(value, '$.r'), json_extract(value, '$.l') FROM json_each(?)`).bind(JSON.stringify(part))),
+    ]);
   } catch (e) {
     // A second click raced this one; the database allows one open job per keyword.
-    await db.batch([db.prepare(`DELETE FROM jobs WHERE run_id = ?`).bind(run.id), db.prepare(`DELETE FROM runs WHERE id = ?`).bind(run.id)]);
-    return fail('These keywords were just started by someone else', 409);
+    if (isDuplicate(e)) return fail('These keywords were just started by someone else', 409);
+    throw e;
   }
-  return json({id: run.id, jobs: ready.length, skipped: keywords.length - ready.length});
+  return json({id: res[0].results[0].id, jobs: jobs.length, skipped: keywords.length - jobs.length});
 }
 
-// Stop a client's open runs: keywords not yet checked are dropped (nothing was spent on them),
-// rechecks are cancelled, and checks already in flight finish and keep their result.
+// Stop a client's runs that still have work: keywords not yet checked are dropped (nothing was spent
+// on them), rechecks are cancelled, and checks already in flight finish and keep their result.
 async function stopRuns(env, id) {
   const db = env.DB;
-  const open = `SELECT id FROM runs WHERE client_id = ? AND finished_at IS NULL AND stopped_at IS NULL`;
+  const stoppedRuns = `SELECT id FROM runs WHERE client_id = ? AND stopped_at IS NOT NULL`;
   const [, dropped, cancelled] = await db.batch([
-    db.prepare(`UPDATE runs SET stopped_at = datetime('now') WHERE id IN (${open})`).bind(id),
-    db.prepare(`DELETE FROM jobs WHERE status IN ('queued', 'needs_location') AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.job_id = jobs.id)
-      AND run_id IN (SELECT id FROM runs WHERE client_id = ? AND finished_at IS NULL)`).bind(id),
-    db.prepare(`UPDATE jobs SET status = 'stopped', reason = 'Stopped by the team' WHERE status IN ('queued', 'recheck', 'needs_location')
-      AND run_id IN (SELECT id FROM runs WHERE client_id = ? AND finished_at IS NULL)`).bind(id),
+    db.prepare(`UPDATE runs SET stopped_at = datetime('now') WHERE client_id = ? AND stopped_at IS NULL AND EXISTS
+      (SELECT 1 FROM jobs WHERE jobs.run_id = runs.id AND jobs.status IN ('queued', 'running', 'recheck', 'needs_location'))`).bind(id),
+    db.prepare(`DELETE FROM jobs WHERE status IN ('queued', 'needs_location') AND run_id IN (${stoppedRuns})
+      AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.job_id = jobs.id)`).bind(id),
+    db.prepare(`UPDATE jobs SET status = 'stopped', reason = 'Stopped by the team', updated_at = datetime('now')
+      WHERE status IN ('queued', 'recheck', 'needs_location') AND run_id IN (${stoppedRuns})`).bind(id),
   ]);
   return json({dropped: dropped.meta.changes, cancelled: cancelled.meta.changes});
 }
 
 // SerpApi's own account endpoint is free; it tells the team how many searches are left before a run.
 async function usage(env) {
-  const r = await fetch('https://serpapi.com/account.json?api_key=' + encodeURIComponent(env.SERPAPI_KEY));
-  if (!r.ok) return json({searchesLeft: null});
-  const a = await r.json();
-  return json({searchesLeft: a.total_searches_left ?? null});
+  try {
+    const r = await fetch(`${SERPAPI}/account.json?api_key=${encodeURIComponent(env.SERPAPI_KEY)}`, {signal: AbortSignal.timeout(10000)});
+    const a = r.ok ? await r.json() : {};
+    return json({searchesLeft: a.total_searches_left ?? null});
+  } catch { return json({searchesLeft: null}); }
 }
 
 async function getJob(env, id) {
@@ -186,15 +259,22 @@ async function getJob(env, id) {
 }
 
 async function exportCsv(env, id, month) {
+  if (!MONTH.test(String(month))) return fail('Month must look like 2026-12');
   const client = await env.DB.prepare(`SELECT name, sheet_csv FROM clients WHERE id = ?`).bind(id).first();
   if (!client) return fail('Client not found', 404);
-  // Every keyword's latest confirmed rank this month, whichever run produced it.
-  const rows = (await env.DB.prepare(`SELECT k.sheet_row, j.rank FROM keywords k JOIN jobs j ON j.id = (
-      SELECT MAX(j2.id) FROM jobs j2 JOIN runs r2 ON r2.id = j2.run_id
-      WHERE j2.keyword_id = k.id AND r2.month = ? AND j2.status = 'confirmed')
-    WHERE k.client_id = ?`).bind(month, id).all()).results;
-  if (!rows.length) return fail('Nothing confirmed for that month yet', 404);
-  const csv = exportSheet(importSheet(client.sheet_csv), month, new Map(rows.map(r => [r.sheet_row, r.rank])));
+  // Every month up to the one asked for gets its confirmed ranks, so last month's results are still there
+  // in this month's file. Within a month, a keyword's latest confirmed rank wins, whichever run produced it.
+  const rows = (await env.DB.prepare(`SELECT r.month, k.sheet_row, j.rank FROM jobs j JOIN runs r ON r.id = j.run_id
+      JOIN keywords k ON k.id = j.keyword_id
+    WHERE r.client_id = ? AND r.month <= ? AND j.status = 'confirmed' ORDER BY r.month, j.id`).bind(id, month).all()).results;
+  const byMonth = new Map();
+  for (const r of rows) {
+    if (!byMonth.has(r.month)) byMonth.set(r.month, new Map());
+    byMonth.get(r.month).set(r.sheet_row, r.rank);
+  }
+  if (!byMonth.has(month)) return fail('Nothing confirmed for that month yet', 404);
+  let csv = client.sheet_csv;
+  for (const [m, values] of byMonth) csv = exportSheet(importSheet(csv), m, values);
   const file = `${client.name.replace(/[^A-Za-z0-9 _.-]/g, '').trim()} ${month}.csv`;
   return new Response(csv, {headers: {'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file}"`}});
 }
@@ -215,13 +295,10 @@ async function api(request, env, ctx) {
   let m;
   if (path === '/api/clients' && method === 'GET') return listClients(env);
   if (path === '/api/clients' && method === 'POST') return createClient(env, body);
-  if ((m = path.match(/^\/api\/clients\/(\d+)$/)) && method === 'GET') return getClient(env, Number(m[1]));
+  if ((m = path.match(/^\/api\/clients\/(\d+)$/)) && method === 'GET') return getClient(env, Number(m[1]), url.searchParams.get('month'));
   if ((m = path.match(/^\/api\/clients\/(\d+)\/geos$/)) && method === 'PUT') return setGeo(env, Number(m[1]), body);
-  if ((m = path.match(/^\/api\/clients\/(\d+)\/runs$/)) && method === 'POST') {
-    const res = await startRun(env, Number(m[1]), body);
-    if (res.ok) ctx.waitUntil(processDue(env)); // start the first batch right away
-    return res;
-  }
+  if ((m = path.match(/^\/api\/clients\/(\d+)\/runs$/)) && method === 'POST') return startRun(env, Number(m[1]), body);
+  if (path === '/api/locations' && method === 'GET') return searchLocations(url.searchParams.get('q'));
   if ((m = path.match(/^\/api\/clients\/(\d+)\/stop$/)) && method === 'POST') return stopRuns(env, Number(m[1]));
   if (path === '/api/usage' && method === 'GET') return usage(env);
   if ((m = path.match(/^\/api\/clients\/(\d+)\/export$/)) && method === 'GET') return exportCsv(env, Number(m[1]), url.searchParams.get('month'));
@@ -229,15 +306,29 @@ async function api(request, env, ctx) {
   return fail('Not found', 404);
 }
 
+// Every reply carries the build it came from, so an open tab can tell when it is out of date.
+const stamp = (res, env) => {
+  const out = new Response(res.body, res);
+  out.headers.set('X-App-Version', env.APP_VERSION || 'dev');
+  out.headers.set('Cache-Control', 'no-store');
+  return out;
+};
+
 export default {
   async fetch(request, env, ctx) {
-    if (new URL(request.url).pathname.startsWith('/api/')) {
-      try { return await api(request, env, ctx); }
-      catch (e) { console.error(e); return fail('Something went wrong on our side', 500); }
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      try { return stamp(await api(request, env, ctx), env); }
+      catch (e) {
+        console.error('api error', request.method, url.pathname, e?.stack || e);
+        return stamp(fail('Something went wrong on our side. Please try again in a moment.', 500), env);
+      }
     }
     return env.ASSETS.fetch(request);
   },
+  // Checks run here, on the schedule, never inside a page request: a request's background work
+  // is cut off about 30 seconds after its reply, which would strand checks half-done.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(processDue(env));
+    ctx.waitUntil(processDue(env).catch(e => console.error('processDue failed', e?.stack || e)));
   },
 };
