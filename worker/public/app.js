@@ -556,7 +556,7 @@ function finderRow(g, review) {
   const opts = (g.candidates || []).map(c => `<option value="${esc(c)}">${esc(pretty(c))}</option>`).join('');
   return `<form class="geo finder" data-geo="${esc(g.geo)}">
     <b>${esc(g.geo)}</b>
-    <input name="q" placeholder="City or ZIP code" autocomplete="off" aria-label="City or ZIP code to search from for ${esc(g.geo)}">
+    <input name="q" placeholder="City, ZIP or postal code" autocomplete="off" aria-label="City, ZIP or postal code to search from for ${esc(g.geo)}">
     <button type="button" class="btn" data-find>Find</button>
     <select name="pick" aria-label="Matching Google locations for ${esc(g.geo)}">
       <option value="">${opts ? 'Choose a location' : 'Find a location first'}</option>${opts}</select>
