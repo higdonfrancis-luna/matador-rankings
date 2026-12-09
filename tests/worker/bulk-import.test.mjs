@@ -155,3 +155,60 @@ test('Back, a refresh request or closing the tab mid-batch cannot cut it short, 
     return leaving.defaultPrevented;
   }), false, 'once the batch is done the page can be left freely');
 });
+
+// Holds one answer from the server until released.
+async function holdAnswer(page, matches) {
+  const arrived = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
+    if (!matches(route.request())) return route.fallback();
+    const response = await route.fetch();
+    arrived.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  return { arrived: arrived.promise, release: release.resolve };
+}
+
+test('Save all pressed while another page is loading saves nothing rather than part of the batch', { timeout: 40000 }, async t => {
+  const { app, page, names } = await openBulkWithThree(t);
+  let saves = 0;
+  page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/clients') saves++; });
+  const existing = await app.db.prepare("SELECT id FROM clients WHERE name = 'Existing'").first('id');
+  const clientPage = await holdAnswer(page, r => r.method() === 'GET' && new URL(r.url()).pathname === '/api/clients/' + existing);
+  await page.getByRole('button', { name: /^Existing/ }).click();
+  await clientPage.arrived;
+  await page.getByRole('button', { name: 'Save all' }).click();   // still on screen while the client page loads
+  clientPage.release();
+  await page.getByRole('heading', { name: 'Existing', exact: true }).waitFor();
+  await page.locator('#rows tr').first().waitFor();
+  assert.equal(saves, 0, 'no sheet was sent');
+  assert.deepEqual(await names(), ['Existing']);
+  assert.equal(await page.getByRole('button', { name: 'Sign Out' }).isEnabled(), true);
+});
+
+test('leaving while sheets are still being read does not leave Sign Out switched off', { timeout: 40000 }, async t => {
+  const app = await startApp();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(async () => { await browser.close(); await app.dispose(); });
+  const { id } = await (await app.addClient('Existing', ['USA,,existing keyword,4,keep'])).json();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.route(url => url.origin !== app.url, route => route.abort());
+  await page.goto(app.url + '/');
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Add many clients' }).click();
+  const preview = await holdAnswer(page, r => new URL(r.url()).pathname === '/api/clients/preview');
+  await page.getByLabel('Rank sheets (CSV files)').setInputFiles(sheet('Slow.csv', ['USA,,slow keyword,4,keep']));
+  await preview.arrived;
+  await page.evaluate(n => { location.hash = '#/client/' + n; }, id);   // Back, Forward or a typed address
+  await page.getByRole('heading', { name: 'Existing', exact: true }).waitFor();
+  preview.release();
+  await page.evaluate(() => new Promise(done => setTimeout(done, 300)));
+  assert.equal(await page.getByRole('button', { name: 'Sign Out' }).isEnabled(), true, 'on the client page');
+  await page.getByRole('button', { name: /All clients/ }).click();
+  await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Sign Out' }).isEnabled(), true, 'back on the Clients page');
+  assert.equal(await page.getByRole('button', { name: 'Add many clients' }).isEnabled(), true);
+});

@@ -77,6 +77,7 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 
 function leavePage() {
   clearTimeout(timer); timer = null; cur = null; view++;
+  signout.disabled = false;       // a sheet preview still under way on the page being left no longer holds it
   dlgUse++;                       // a proof still loading belongs to the page being left
   if (dlg.open) dlg.close();
 }
@@ -214,6 +215,7 @@ function lockBulk(locked) {
 }
 
 async function reviewSheets(files, mine) {
+  if (mine !== view) return;   // this page is already on its way out
   const chosen = ++selection;
   sheets = [];
   $('bulkWrap').hidden = true;
@@ -250,6 +252,9 @@ async function reviewSheets(files, mine) {
 
 // Saves one client at a time, so one problem sheet never holds up the rest; a row that fails says why and can be saved again.
 async function saveSheets(mine) {
+  // A click on this form after another page has started loading is ignored: the batch would be cut off
+  // when that page arrives. A batch that has started cannot be left (see route).
+  if (mine !== view) return;
   const form = $('bulkForm');
   // Everything to be saved is fixed here, before the first request, and the screen is locked until the last one ends.
   const approved = sheets.map((s, i) => ({s, i, name: s.info ? form.elements[`name${i}`].value : '', domain: s.info ? form.elements[`domain${i}`].value : ''}))
