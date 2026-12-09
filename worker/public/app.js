@@ -118,7 +118,8 @@ async function showClients() {
   if (mine !== view) return;
   signout.hidden = false;
   app.innerHTML = `<div class="headrow"><div><h1>Clients</h1><p class="sub">${plural(clients.length, 'client')} with rank sheets</p></div>
-    <button class="btn red" id="addBtn">Add client</button></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="bulkBtn">Add many clients</button>
+    <button class="btn red" id="addBtn">Add client</button></div></div>
     <form class="card form" id="addForm" hidden>
       <label>Client name<input name="name" required placeholder="Brandy Austin Law Firm"></label>
       <label>Website<input name="domain" placeholder="brandyaustinlaw.com"></label>
@@ -127,6 +128,16 @@ async function showClients() {
       <div class="full"><button class="btn red" id="saveBtn">Save client</button><button class="btn" type="button" id="cancelBtn">Cancel</button>
       <span class="note">Every location in the sheet is matched to a Google city. Anything unclear is flagged for you to choose.</span></div>
       <p class="err full" id="addErr" role="alert"></p>
+    </form>
+    <form class="card panel bulk" id="bulkForm" hidden>
+      <div class="lbl">Add many clients</div>
+      <p class="note">Choose all the rank sheets at once (CSV files). Check each name and website, then save.
+        Adding clients searches nothing and costs nothing.</p>
+      <input type="file" id="bulkFiles" accept=".csv,text/csv" multiple aria-label="Rank sheets (CSV files)">
+      <div class="tablewrap" id="bulkWrap" style="margin:14px 0" hidden><table><thead><tr><th>File</th><th>Client name</th><th>Website</th>
+        <th>Keywords</th><th>Locations</th><th>Status</th></tr></thead><tbody id="bulkRows"></tbody></table></div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn red" id="bulkSave" disabled>Save all</button>
+        <button class="btn" type="button" id="bulkClose">Close</button><span class="msg" id="bulkMsg" role="status" style="margin:0"></span></div>
     </form>
     <div class="grid">${clients.map(clientCard).join('') || '<p class="note">No clients yet. Add one with its rank sheet.</p>'}</div>`;
 
@@ -150,11 +161,76 @@ async function showClients() {
     }
   });
   app.querySelectorAll('[data-client]').forEach(b => { b.onclick = () => go(`#/client/${b.dataset.client}`); });
+  const bulk = $('bulkForm');
+  $('bulkBtn').onclick = () => { bulk.hidden = false; $('bulkFiles').focus(); };
+  $('bulkClose').onclick = route;   // back to a fresh list, with anything just saved on it
+  $('bulkFiles').addEventListener('change', e => reviewSheets([...e.target.files], mine));
+  bulk.addEventListener('submit', e => { e.preventDefault(); saveSheets(mine); });
 
-  // Keep the cards current while checks are running, unless someone is filling in the form.
+  // Keep the cards current while checks are running, unless someone is filling in a form.
   if (clients.some(c => c.checking)) {
-    timer = setTimeout(() => { if (mine === view && form.hidden) route(); }, 15000);
+    timer = setTimeout(() => { if (mine === view && form.hidden && bulk.hidden) route(); }, 15000);
   }
+}
+
+// ---------- Adding many clients at once ----------
+let sheets = [];   // the files under review: {file, csv, saved}
+
+// A starting name from the file name; the team corrects it in the table.
+const nameFromFile = file => file.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+async function reviewSheets(files, mine) {
+  setText('bulkMsg', `Reading ${plural(files.length, 'sheet')}...`);
+  $('bulkSave').disabled = true;
+  const read = [];
+  for (const f of files) {
+    const csv = await f.text();
+    let info = null, error = '';
+    try { info = await api('/api/clients/preview', {method: 'POST', body: JSON.stringify({csv})}); }
+    catch (err) { if (err instanceof SignedOut) return; error = err.message; }
+    read.push({file: f.name, csv, info, error, saved: false});
+  }
+  if (mine !== view) return;
+  sheets = read;
+  $('bulkRows').innerHTML = sheets.map((s, i) => s.info
+    ? `<tr><td class="muted">${esc(s.file)}</td>
+        <td><input name="name${i}" value="${esc(nameFromFile(s.file))}" aria-label="Client name for ${esc(s.file)}"></td>
+        <td><input name="domain${i}" value="${esc(s.info.domain)}" placeholder="clientsite.com" aria-label="Website for ${esc(s.file)}"></td>
+        <td class="num">${s.info.keywords.toLocaleString()}</td><td class="num">${s.info.locations}</td>
+        <td id="bulkState${i}" class="muted">Ready</td></tr>`
+    : `<tr><td class="muted">${esc(s.file)}</td><td colspan="4" class="err">${esc(s.error)}</td><td class="muted">Skipped</td></tr>`).join('');
+  $('bulkWrap').hidden = false;
+  const good = sheets.filter(s => s.info).length;
+  $('bulkSave').disabled = !good;
+  setText('bulkMsg', good === sheets.length ? `${plural(good, 'sheet')} ready to save.`
+    : `${good} of ${sheets.length} can be saved. The others could not be read.`);
+}
+
+// Saves one client at a time, so one problem sheet never holds up the rest; a row that fails says why and can be saved again.
+async function saveSheets(mine) {
+  const form = $('bulkForm');
+  const btn = $('bulkSave');
+  btn.disabled = true;
+  let saved = 0, failed = 0;
+  for (const [i, s] of sheets.entries()) {
+    if (!s.info || s.saved) continue;
+    const cell = $(`bulkState${i}`);
+    cell.className = 'muted'; cell.textContent = 'Saving...';
+    try {
+      const r = await api('/api/clients', {method: 'POST', body: JSON.stringify({
+        name: form.elements[`name${i}`].value, domain: form.elements[`domain${i}`].value, csv: s.csv})});
+      if (mine !== view) return;
+      s.saved = true; saved++;
+      form.elements[`name${i}`].disabled = form.elements[`domain${i}`].disabled = true;
+      cell.innerHTML = `<a href="#/client/${r.id}">Saved</a>`;
+    } catch (err) {
+      if (err instanceof SignedOut || mine !== view) return;
+      failed++;
+      cell.className = 'err'; cell.textContent = err.message;
+    }
+  }
+  btn.disabled = !sheets.some(s => s.info && !s.saved);
+  setText('bulkMsg', `${plural(saved, 'client')} saved.` + (failed ? ` ${failed} need a fix: correct the row and press Save all again.` : ''));
 }
 
 function clientCard(c) {
