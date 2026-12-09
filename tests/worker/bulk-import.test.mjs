@@ -212,3 +212,43 @@ test('leaving while sheets are still being read does not leave Sign Out switched
   assert.equal(await page.getByRole('button', { name: 'Sign Out' }).isEnabled(), true, 'back on the Clients page');
   assert.equal(await page.getByRole('button', { name: 'Add many clients' }).isEnabled(), true);
 });
+
+test('an abandoned page that fails late cannot replace an import in progress; a failing current page still says so', { timeout: 40000 }, async t => {
+  const app = await startApp();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(async () => { await browser.close(); await app.dispose(); });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.route(url => url.origin !== app.url, route => route.abort());
+  await page.goto(app.url + '/');
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('heading', { name: 'Clients', exact: true }).waitFor();
+
+  // Open a client that does not exist, and go back before its "not found" answer arrives.
+  const missing = await holdAnswer(page, r => new URL(r.url()).pathname === '/api/clients/9999');
+  await page.evaluate(() => { location.hash = '#/client/9999'; });
+  await missing.arrived;
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.getByRole('button', { name: 'Add many clients' }).click();
+  await page.getByLabel('Rank sheets (CSV files)').setInputFiles(['First', 'Second', 'Third'].map(n => sheet(n + '.csv', ['USA,,' + n + ' keyword,4,keep'])));
+  for (const n of ['First', 'Second', 'Third']) await page.getByLabel('Website for ' + n + '.csv').fill(n.toLowerCase() + '.example.test');
+  const second = await holdSave(page, 'Second');
+  await page.getByRole('button', { name: 'Save all' }).click();
+  await second.arrived;
+  const answered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/clients/9999');
+  missing.release();
+  await (await answered).finished();
+  await page.evaluate(() => new Promise(done => setTimeout(done, 300)));
+  assert.equal(await page.getByText('This page did not load').isVisible(), false);
+  assert.equal(await page.getByRole('button', { name: 'Save all' }).isVisible(), true, 'the import is still on screen');
+  second.release();
+  await page.getByText('3 clients saved.').waitFor();
+  const names = (await app.db.prepare('SELECT name FROM clients ORDER BY name').all()).results.map(c => c.name);
+  assert.deepEqual(names, ['First', 'Second', 'Third']);
+
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByText('3 clients with rank sheets').waitFor();
+  await page.evaluate(() => { location.hash = '#/client/9999'; });
+  await page.getByText('This page did not load').waitFor();
+});

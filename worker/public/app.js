@@ -90,8 +90,10 @@ function route() {
   }
   if (stale) { location.reload(); return; }   // moving between pages is a safe moment to pick up the new version
   leavePage();
+  const mine = view;
   const m = location.hash.match(/^#\/client\/(\d+)/);
-  (m ? openClient(Number(m[1])) : showClients()).catch(showLoadError);
+  // A page that was abandoned before it loaded must not put its error over the page now on screen.
+  (m ? openClient(Number(m[1])) : showClients()).catch(err => { if (mine === view) showLoadError(err); });
 }
 window.addEventListener('hashchange', route);
 
