@@ -4,10 +4,10 @@ import { after, before, test } from 'node:test';
 import { importSheet } from '../../engine/src/importer.js';
 import { startApp, zip } from './local-app.mjs';
 
-let app, db, api, addClient;
+let app, db, api, addClient, run;
 before(async () => {
   app = await startApp();
-  ({ db, api, addClient } = app);
+  ({ db, api, addClient, run } = app);
 });
 after(async () => { await app?.dispose(); });
 
@@ -40,9 +40,9 @@ test('confirming a GEO blocked twice queues a single check and leaves no strande
   assert.equal(client.ok, true);
   const { id } = await client.json();
   const endpoint = '/api/clients/' + id;
-  const first = await api('POST', endpoint + '/runs', { month: '2026-12' });
+  const first = await run(id, { month: '2026-12' });
   assert.equal(first.ok, true);
-  const repeat = await api('POST', endpoint + '/runs', { month: '2026-12' });
+  const repeat = await run(id, { month: '2026-12' });
   if (!repeat.ok) assert.match((await repeat.json()).error, /already|pending|in progress/i);
   const save = await api('PUT', endpoint + '/geos', {
     geo: 'Fixture District, AZ', canonical: zip.canonical_name,
@@ -81,8 +81,8 @@ test('saving a location queues the newest month and leaves an earlier month\'s w
   const client = await addClient('Two waiting months', ['"Fixture District, AZ",,fixture keyword,3,keep']);
   const { id } = await client.json();
   const endpoint = '/api/clients/' + id;
-  assert.equal((await api('POST', endpoint + '/runs', { month: '2026-12' })).ok, true);
-  assert.equal((await api('POST', endpoint + '/runs', { month: '2027-01' })).ok, true);
+  assert.equal((await run(id, { month: '2026-12' })).ok, true);
+  assert.equal((await run(id, { month: '2027-01' })).ok, true);
   const save = await api('PUT', endpoint + '/geos', { geo: 'Fixture District, AZ', canonical: zip.canonical_name });
   assert.equal(save.status, 200);
   const jobs = (await db.prepare(`SELECT r.month, j.status, j.location FROM jobs j JOIN runs r ON r.id = j.run_id

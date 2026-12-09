@@ -90,10 +90,17 @@ export async function startApp({ search = () => Response.json({ organic_results:
       const csv = ["GEO,Pop,Primary Keywords,Nov '26,Notes", ...rows].join('\n');
       return api('POST', '/api/clients', { name, domain: 'example.test', csv });
     }
+    // Starts a run the way the current page does: naming the keywords being approved
+    // (all of the client's, or all of those in one location).
+    async function run(clientId, { month, geo } = {}) {
+      const all = (await db.prepare('SELECT id, geo FROM keywords WHERE client_id = ?').bind(clientId).all()).results;
+      const keywords = all.filter(k => !geo || k.geo === geo).map(k => k.id);
+      return api('POST', '/api/clients/' + clientId + '/runs', { month, ...(geo ? { geo } : {}), keywords });
+    }
     async function tick() {
       return (await runtime.getWorker()).scheduled({ cron: '* * * * *' });
     }
-    return { db, api, addClient, url, tick, dispose: () => runtime.dispose() };
+    return { db, api, addClient, run, url, tick, dispose: () => runtime.dispose() };
   } catch (error) {
     await runtime.dispose();
     throw error;

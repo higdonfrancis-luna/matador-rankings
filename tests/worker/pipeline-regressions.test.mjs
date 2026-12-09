@@ -129,7 +129,7 @@ test('Stop between insert batches cannot strand later keywords on a stopped run'
   const signed = await signIn(env, password);
   const request = new Request(app.url + '/api/clients/' + id + '/runs', {
     method: 'POST', headers: { Cookie: signed.split(';')[0], 'Content-Type': 'application/json' },
-    body: JSON.stringify({ month: '2026-12' }),
+    body: JSON.stringify({ month: '2026-12', keywords: (await app.db.prepare('SELECT id FROM keywords WHERE client_id = ?').bind(id).all()).results.map(k => k.id) }),
   });
   const nativeFetch = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', (input, options) => {

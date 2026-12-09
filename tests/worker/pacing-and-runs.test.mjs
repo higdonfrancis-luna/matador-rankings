@@ -24,7 +24,7 @@ test('overlapping cron ticks never run more than 12 checks at once, and each key
   t.after(() => app.dispose());
   const created = await app.addClient('Pacing fixture', Array.from({ length: 30 }, (_, i) => 'USA,,keyword ' + i + ',2,note'));
   const { id } = await created.json();
-  assert.equal((await app.api('POST', '/api/clients/' + id + '/runs', { month: '2026-12' })).ok, true);
+  assert.equal((await app.run(id, { month: '2026-12' })).ok, true);
 
   await Promise.all([app.tick(), app.tick(), app.tick(), app.tick()]);
   for (let i = 0; i < 20 && inFlight === 0; i++) {
@@ -48,7 +48,7 @@ test('when SerpApi refuses searches, checks pause and no attempt is used up', as
   t.after(() => app.dispose());
   const created = await app.addClient('Throttle fixture', Array.from({ length: 10 }, (_, i) => 'USA,,keyword ' + i + ',2,note'));
   const { id } = await created.json();
-  assert.equal((await app.api('POST', '/api/clients/' + id + '/runs', { month: '2026-12' })).ok, true);
+  assert.equal((await app.run(id, { month: '2026-12' })).ok, true);
   await app.tick();
   assert.ok(searches >= 1 && searches <= 6, 'one round of refusals, then it stops asking (asked ' + searches + ' times)');
   const paused = await app.db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'queued' AND reason LIKE 'Paused%'
@@ -69,13 +69,13 @@ test('"Last" is last month\'s confirmed rank, even after a rerun in the same mon
   const previous = month => app.db.prepare(`SELECT j.previous FROM jobs j JOIN runs r ON r.id = j.run_id
     WHERE r.client_id = ? AND r.month = ? ORDER BY j.id DESC LIMIT 1`).bind(id, month).first('previous');
 
-  assert.equal((await app.api('POST', endpoint + '/runs', { month: '2026-12' })).ok, true);
+  assert.equal((await app.run(id, { month: '2026-12' })).ok, true);
   assert.equal(await previous('2026-12'), 9, 'the first run compares with the sheet');
   await app.tick();
-  assert.equal((await app.api('POST', endpoint + '/runs', { month: '2027-01' })).ok, true);
+  assert.equal((await app.run(id, { month: '2027-01' })).ok, true);
   assert.equal(await previous('2027-01'), 5, 'the next month compares with what we confirmed in December');
   await app.tick();
-  assert.equal((await app.api('POST', endpoint + '/runs', { month: '2027-01' })).ok, true);
+  assert.equal((await app.run(id, { month: '2027-01' })).ok, true);
   assert.equal(await previous('2027-01'), 5, 'a rerun in January still compares with December, not with itself');
 
   // A rerun that is stopped before it settles must not hide January's confirmed result.

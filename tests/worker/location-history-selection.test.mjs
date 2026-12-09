@@ -13,7 +13,7 @@ test('resolving the current month leaves an earlier pending location in its orig
   const { id } = await created.json();
   const base = '/api/clients/' + id;
   for (const month of ['2026-12', '2027-01']) {
-    assert.equal((await app.api('POST', base + '/runs', { month, geo: 'Biltmore' })).ok, true);
+    assert.equal((await app.run(id, { month, geo: 'Biltmore' })).ok, true);
   }
   const jobs = async () => (await app.db.prepare(`SELECT r.month, j.id, j.status FROM jobs j
     JOIN runs r ON r.id = j.run_id WHERE r.client_id = ? ORDER BY r.month`).bind(id).all()).results;
