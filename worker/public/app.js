@@ -29,6 +29,10 @@ const monthName = k => new Date(k + '-15T12:00:00Z').toLocaleString('en-US', {mo
 const localTime = s => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z')
   .toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 const PENDING = ['queued', 'running', 'recheck'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+const scheduleText = (schedule, day) => schedule === 'weekly' ? `every ${WEEKDAYS[day]}`
+  : schedule === 'monthly' ? `on the ${ordinal(day)} of every month` : '';
 
 async function api(path, opts = {}) {
   let res;
@@ -239,8 +243,9 @@ function clientCard(c) {
   else if (c.rechecks) state = `<span class="badge b-warn">${plural(c.rechecks, 'recheck')} waiting</span>`;
   else if (c.month) state = `<span class="badge b-flat">${esc(monthName(c.month))}: ${c.confirmed.toLocaleString()} checked</span>`;
   const review = c.geos_to_review ? ` <span class="badge b-warn">${plural(c.geos_to_review, 'location')} to confirm</span>` : '';
+  const auto = c.schedule !== 'off' ? `<div class="meta">Checked automatically ${esc(scheduleText(c.schedule, c.schedule_day))}</div>` : '';
   return `<button class="client" data-client="${c.id}"><h2>${esc(c.name)}</h2>
-    <div class="meta">${esc(c.domain)} · ${c.keywords.toLocaleString()} keywords</div><div class="state">${state}${review}</div></button>`;
+    <div class="meta">${esc(c.domain)} · ${c.keywords.toLocaleString()} keywords</div>${auto}<div class="state">${state}${review}</div></button>`;
 }
 
 // ---------- One client ----------
@@ -339,6 +344,13 @@ function renderShell(data) {
     </div>
     <div id="progressBox"></div>
     <p class="msg" id="runMsg" role="status"></p>
+    <form class="runbar sched" id="schedForm">
+      <div class="field"><span>Automatic checks</span><select id="schedPick" aria-label="Automatic checks">
+        <option value="off">Off (run by hand)</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></div>
+      <div class="field" id="schedDayWrap" hidden><span>On</span><select id="schedDay" aria-label="Day"></select></div>
+      <button class="btn" id="schedSave">Save schedule</button>
+      <span class="msg" id="schedMsg" role="status" style="margin:0"></span>
+    </form>
   </section>
 
   <div class="tiles" id="tiles" hidden></div>
@@ -349,6 +361,7 @@ function renderShell(data) {
     <tbody id="rows"></tbody></table></div>`;
 
   $('backBtn').onclick = () => go('#/');
+  setupSchedule(client);
   $('runBtn').onclick = runChecks;
   $('stopBtn').onclick = stopChecks;
   $('month').addEventListener('change', e => { if (MONTH.test(e.target.value)) viewMonth(e.target.value); });
@@ -414,7 +427,9 @@ function paint() {
 
   paintLocations();
   paintProgress(s);
-  $('stopBtn').hidden = !(s.checking || s.recheck || c.data.elsewhere.length);
+  // Once a stop has taken effect there is nothing left to stop: only searches already under way remain.
+  const stoppable = s.queued + s.recheck + s.running - c.data.stopping > 0 || c.data.elsewhere.length > 0;
+  $('stopBtn').hidden = !stoppable;
 
   const tiles = $('tiles');
   tiles.hidden = !s.total;
@@ -432,8 +447,12 @@ function paintProgress(s) {
   const m = esc(monthName(c.month));
   const pct = s.outOf ? Math.round(s.done / s.outOf * 100) : 0;
   let line;
+  const finishing = c.data.stopping;
   if (!s.total) line = `No checks yet for ${m}.`;
-  else if (s.checking) {
+  else if (finishing && !s.queued) {
+    line = `Stopped. ${m}: ${s.done} of ${s.outOf} done. ${plural(finishing, 'search', 'searches')} already under way `
+      + `${finishing === 1 ? 'is' : 'are'} finishing; nothing new will start.`;
+  } else if (s.checking) {
     const mins = Math.max(1, Math.ceil(s.checking / c.data.pace));
     line = `Checking ${m}: ${s.done} of ${s.outOf} done. About ${plural(mins, 'minute')} left.`;
   } else if (s.recheck) {
@@ -555,6 +574,35 @@ async function saveLocation(form) {
   }
 }
 
+// ---------- Automatic checks ----------
+function setupSchedule(client) {
+  const pick = $('schedPick'), dayPick = $('schedDay');
+  const fillDays = keep => {
+    $('schedDayWrap').hidden = pick.value === 'off';
+    dayPick.innerHTML = pick.value === 'weekly' ? WEEKDAYS.map((d, i) => `<option value="${i}">${d}</option>`).join('')
+      : pick.value === 'monthly' ? Array.from({length: 28}, (_, i) => `<option value="${i + 1}">the ${ordinal(i + 1)}</option>`).join('') : '';
+    if (keep != null) dayPick.value = String(keep);
+  };
+  pick.value = client.schedule;
+  fillDays(client.schedule_day);
+  if (client.schedule !== 'off') setText('schedMsg', `Checks start on their own ${scheduleText(client.schedule, client.schedule_day)}.`);
+  pick.onchange = () => { fillDays(1); setText('schedMsg', 'Not saved yet.'); };
+  dayPick.onchange = () => setText('schedMsg', 'Not saved yet.');
+  $('schedForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const c = cur;
+    const schedule = pick.value, day = schedule === 'off' ? null : Number(dayPick.value);
+    try {
+      await api(`/api/clients/${c.id}/schedule`, {method: 'PUT', body: JSON.stringify({schedule, day})});
+      if (cur !== c) return;
+      setText('schedMsg', schedule === 'off' ? 'Saved. Checks only run when someone presses Run checks.'
+        : `Saved. Checks start on their own ${scheduleText(schedule, day)}, from 6 AM Central, for every keyword of that month. The first run is the next time that day comes around.`);
+    } catch (err) {
+      if (!(err instanceof SignedOut)) setText('schedMsg', err.message);
+    }
+  });
+}
+
 // ---------- Running and stopping checks ----------
 async function runChecks() {
   const c = cur;
@@ -617,7 +665,10 @@ async function stopChecks() {
     const r = await api(`/api/clients/${c.id}/stop`, {method: 'POST'});
     if (cur !== c) return;
     await reload();
-    setText('runMsg', `Stopped. ${plural(r.dropped, 'keyword')} not started, ${plural(r.cancelled, 'recheck')} cancelled.`);
+    // A second press finds nothing left to stop; the first message, with the real counts, stays.
+    if (r.dropped || r.cancelled || !$('runMsg').textContent.startsWith('Stopped.')) {
+      setText('runMsg', `Stopped. ${plural(r.dropped, 'keyword')} not started, ${plural(r.cancelled, 'recheck')} cancelled.`);
+    }
   } catch (err) {
     if (!(err instanceof SignedOut)) setText('runMsg', err.message);
   }
