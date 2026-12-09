@@ -42,7 +42,7 @@ h1{font-size:28px;line-height:1.15;margin:0}
 .client .state{margin-top:12px;font-size:14px}
 .form{padding:20px;margin-bottom:24px;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
 .form label{display:grid;gap:6px;font-weight:500;font-size:14px}
-.form input,.runbar select,.geo select,.geo input{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:#fff;min-height:42px}
+.form input,.runbar select,.runbar input,.geo select,.geo input{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:#fff;min-height:42px}
 .form .full{grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .err{color:var(--red);font-size:14px}
 .note{color:var(--ink2);font-size:14px}
@@ -78,6 +78,18 @@ dialog{border:0;border-radius:12px;padding:0;max-width:min(760px,94vw);width:100
 dialog::backdrop{background:rgba(0,0,0,.45)}
 .dlghead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:18px 20px 0}
 .x{border:0;background:none;font-size:22px;line-height:1;padding:4px 8px}
+.banner{background:var(--amberbg);color:#5B3A06;border-bottom:1px solid #F0D9A8}
+.banner .wrap{display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap;padding-block:10px;font-weight:500}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#151210;color:#fff;padding:12px 18px;border-radius:10px;max-width:min(560px,92vw);z-index:10}
+.msg{color:var(--ink2);font-size:14px;margin:10px 0 0}
+.msg:empty{display:none}
+.link{background:none;border:0;padding:0;color:var(--red);font-weight:600;text-decoration:underline}
+.geo .where{color:var(--ink2)}
+.geo input{flex:1 1 170px;max-width:230px}
+.geo select{flex:1 1 240px;max-width:400px}
+.geo .msg{margin:0;flex-basis:100%}
+details summary{cursor:pointer;font-weight:600;padding:2px 0}
+details[open] summary{margin-bottom:4px}
 </style>
 </head>
 <body>
@@ -88,10 +100,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="right"><button class="out" id="signout" type="button" hidden>Sign Out</button></div>
   </div>
 </header>
+<div class="banner" id="banner" role="status" hidden>
+  <div class="wrap">A new version of Matador Rankings is ready. <button class="btn" id="reloadBtn" type="button">Refresh now</button></div>
+</div>
 
 <main class="wrap" id="app"></main>
 
 <dialog id="evidence"></dialog>
+<div class="toast" id="toast" role="alert" hidden></div>
 
 <script src="/app.js"></script>
 </body>

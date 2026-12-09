@@ -20,7 +20,11 @@ crons = ["* * * * *"]
 
 [vars]
 RECHECK_DELAY_MINUTES = "180"
-BATCH_SIZE = "8"
+APP_VERSION = "dev"   # the deploy step replaces this with the commit it ships
+
+# Keeps server logs so errors can be traced after the fact.
+[observability]
+enabled = true
 
 # Secrets (set with `wrangler secret put`, never committed):
 #   SERPAPI_KEY     SerpApi account key

@@ -82,7 +82,10 @@ export async function checkKeyword({keyword, location, domain, firmName = '', fe
 
     let data;
     try { data = await fetchPage(params); }
-    catch (e) { return finish('incomplete', {reason: `Search failed on page ${p + 1}: ${e.message}`}); }
+    catch (e) {
+      // throttled: the provider refused for now (hourly limit, or no searches left); nothing was learned.
+      return finish('incomplete', {reason: `Search failed on page ${p + 1}: ${e.message}`, throttled: e.retryAfterMs > 0});
+    }
 
     const organic = Array.isArray(data.organic_results) ? data.organic_results : [];
     pages.push({page: p + 1, start: params.start, searchId: data.search_metadata?.id || null,

@@ -1,38 +1,100 @@
-// Matador Rankings screens: sign-in, clients, client keywords, evidence.
+// Matador Rankings screens: sign-in, clients, one client (locations, checks, results), proof.
+//
+// A client page is built once and then only its changing parts are updated, so a refresh
+// never wipes what someone is typing or swaps a row out from under a click.
+
 const app = document.getElementById('app');
 const dlg = document.getElementById('evidence');
 const signout = document.getElementById('signout');
-let poller = null;
-let view = 0; // bumps on every navigation, so a page the user has left never draws over the current one
+const banner = document.getElementById('banner');
+const toast = document.getElementById('toast');
 
+let view = 0;       // bumps on every navigation; work started for an older view stops itself
+let timer = null;   // the one refresh timer for the page on screen
+let build = null;   // the server build this tab was loaded with
+let stale = false;  // the server has been updated since then
+let cur = null;     // the client on screen (see openClient)
+let dlgUse = 0;     // bumps each time the pop-up window is reused
+
+class SignedOut extends Error {}
+
+const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const pretty = canonical => canonical ? canonical.replaceAll(',', ', ') : 'the whole United States';
+const MONTH = /^\d{4}-\d{2}$/;
 const thisMonth = () => new Date().toLocaleString('en-CA', {timeZone: 'America/Chicago'}).slice(0, 7);
-const monthName = k => new Date(k + '-15').toLocaleString('en-US', {month: 'long', year: 'numeric'});
-const localTime = s => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z').toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+const monthName = k => new Date(k + '-15T12:00:00Z').toLocaleString('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const localTime = s => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z')
+  .toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+const PENDING = ['queued', 'running', 'recheck'];
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {...opts, headers: {'Content-Type': 'application/json', ...(opts.headers || {})}});
-  if (res.status === 401 && path !== '/api/login') { showLogin(); throw new Error('Sign in required'); }
-  const data = res.headers.get('Content-Type')?.includes('json') ? await res.json() : null;
-  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  let res;
+  try { res = await fetch(path, {...opts, headers: {'Content-Type': 'application/json', ...(opts.headers || {})}}); }
+  catch { throw new Error('Could not reach the server. Check your connection and try again.'); }
+  const v = res.headers.get('X-App-Version');
+  if (v) { if (build === null) build = v; else if (v !== build) markStale(); }
+  if (res.status === 401 && path !== '/api/login') { showLogin(); throw new SignedOut('Please sign in again.'); }
+  const data = res.headers.get('Content-Type')?.includes('json') ? await res.json().catch(() => null) : null;
+  if (!res.ok) throw new Error(data?.error || `Something went wrong (${res.status}). Please try again.`);
   return data;
 }
 
-function stopPolling() { if (poller) clearInterval(poller); poller = null; }
+// ---------- Messages ----------
+let toastTimer = null;
+function say(text) {
+  toast.textContent = text;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 8000);
+}
+window.addEventListener('unhandledrejection', e => {
+  if (!(e.reason instanceof SignedOut)) say(e.reason?.message || 'Something went wrong. Please try again.');
+});
+window.addEventListener('error', () => say('Something went wrong on this page. Refresh and try again.'));
+
+function markStale() {
+  if (stale) return;
+  stale = true;
+  banner.hidden = false;
+}
+$('reloadBtn').onclick = () => location.reload();
+
+// ---------- Getting around ----------
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+
+function leavePage() {
+  clearTimeout(timer); timer = null; cur = null; view++;
+  dlgUse++;                       // a proof still loading belongs to the page being left
+  if (dlg.open) dlg.close();
+}
 
 function route() {
-  stopPolling();
-  view++;
+  if (stale) { location.reload(); return; }   // moving between pages is a safe moment to pick up the new version
+  leavePage();
   const m = location.hash.match(/^#\/client\/(\d+)/);
-  return m ? showClient(Number(m[1])) : showClients();
+  (m ? openClient(Number(m[1])) : showClients()).catch(showLoadError);
 }
 window.addEventListener('hashchange', route);
 
-signout.addEventListener('click', async () => { await api('/api/logout', {method: 'POST'}); showLogin(); });
+function showLoadError(err) {
+  if (err instanceof SignedOut) return;
+  app.innerHTML = `<div class="card panel" style="margin-top:26px"><h1>This page did not load</h1>
+    <p class="sub">${esc(err.message)}</p><p><button class="btn red" id="retryBtn">Try again</button>
+    <button class="btn" id="homeBtn">All clients</button></p></div>`;
+  $('retryBtn').onclick = route;
+  $('homeBtn').onclick = () => go('#/');
+}
+
+signout.addEventListener('click', async () => {
+  try { await api('/api/logout', {method: 'POST'}); } catch { /* signed out either way */ }
+  showLogin();
+});
 
 function showLogin() {
-  stopPolling();
-  view++;
+  leavePage();
   signout.hidden = true;
   app.innerHTML = `<form class="card login" id="loginForm">
     <h1>Sign in</h1><p class="sub">Matador team access</p>
@@ -40,12 +102,12 @@ function showLogin() {
     <input id="pw" type="password" autocomplete="current-password" required>
     <button class="btn red" style="width:100%">Sign in</button>
     <p class="err" id="loginErr" role="alert"></p></form>`;
-  document.getElementById('loginForm').addEventListener('submit', async e => {
+  $('loginForm').addEventListener('submit', async e => {
     e.preventDefault();
     try {
-      await api('/api/login', {method: 'POST', body: JSON.stringify({password: document.getElementById('pw').value})});
+      await api('/api/login', {method: 'POST', body: JSON.stringify({password: $('pw').value})});
       route();
-    } catch (err) { document.getElementById('loginErr').textContent = err.message; }
+    } catch (err) { setText('loginErr', err.message); }
   });
 }
 
@@ -55,7 +117,7 @@ async function showClients() {
   const clients = await api('/api/clients');
   if (mine !== view) return;
   signout.hidden = false;
-  app.innerHTML = `<div class="headrow"><div><h1>Clients</h1><p class="sub">${clients.length} client${clients.length === 1 ? '' : 's'} with rank sheets</p></div>
+  app.innerHTML = `<div class="headrow"><div><h1>Clients</h1><p class="sub">${plural(clients.length, 'client')} with rank sheets</p></div>
     <button class="btn red" id="addBtn">Add client</button></div>
     <form class="card form" id="addForm" hidden>
       <label>Client name<input name="name" required placeholder="Brandy Austin Law Firm"></label>
@@ -68,222 +130,540 @@ async function showClients() {
     </form>
     <div class="grid">${clients.map(clientCard).join('') || '<p class="note">No clients yet. Add one with its rank sheet.</p>'}</div>`;
 
-  const form = document.getElementById('addForm');
-  document.getElementById('addBtn').onclick = () => { form.hidden = false; form.name.focus(); };
-  document.getElementById('cancelBtn').onclick = () => { form.hidden = true; };
+  const form = $('addForm');
+  $('addBtn').onclick = () => { form.hidden = false; form.elements.name.focus(); };
+  $('cancelBtn').onclick = () => { form.hidden = true; };
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    const btn = document.getElementById('saveBtn');
+    const btn = $('saveBtn');
     btn.disabled = true; btn.textContent = 'Reading the sheet...';
+    setText('addErr', '');
     try {
-      const csv = await form.csv.files[0].text();
-      const res = await api('/api/clients', {method: 'POST', body: JSON.stringify({name: form.name.value, domain: form.domain.value, firmName: form.firmName.value, csv})});
-      location.hash = `#/client/${res.id}`;
+      const csv = await form.elements.csv.files[0].text();
+      const res = await api('/api/clients', {method: 'POST', body: JSON.stringify({
+        name: form.elements.name.value, domain: form.elements.domain.value, firmName: form.elements.firmName.value, csv})});
+      go(`#/client/${res.id}`);
     } catch (err) {
-      document.getElementById('addErr').textContent = err.message;
+      if (err instanceof SignedOut) return;
+      setText('addErr', err.message);
       btn.disabled = false; btn.textContent = 'Save client';
     }
   });
-  app.querySelectorAll('[data-client]').forEach(b => b.onclick = () => { location.hash = `#/client/${b.dataset.client}`; });
+  app.querySelectorAll('[data-client]').forEach(b => { b.onclick = () => go(`#/client/${b.dataset.client}`); });
+
+  // Keep the cards current while checks are running, unless someone is filling in the form.
+  if (clients.some(c => c.checking)) {
+    timer = setTimeout(() => { if (mine === view && form.hidden) route(); }, 15000);
+  }
 }
 
 function clientCard(c) {
   let state = '<span class="muted">No checks yet</span>';
-  if (c.run_id && !c.finished_at) state = `<span class="badge b-warn">Checking ${c.settled} of ${c.jobs}</span>`;
-  else if (c.run_id) state = `<span class="badge b-flat">${monthName(c.month)} checked</span>`;
-  const review = c.geos_to_review ? ` <span class="badge b-warn">${c.geos_to_review} location${c.geos_to_review > 1 ? 's' : ''} to confirm</span>` : '';
+  if (c.checking) state = `<span class="badge b-warn">Checking ${plural(c.checking, 'keyword')}</span>`;
+  else if (c.rechecks) state = `<span class="badge b-warn">${plural(c.rechecks, 'recheck')} waiting</span>`;
+  else if (c.month) state = `<span class="badge b-flat">${esc(monthName(c.month))}: ${c.confirmed.toLocaleString()} checked</span>`;
+  const review = c.geos_to_review ? ` <span class="badge b-warn">${plural(c.geos_to_review, 'location')} to confirm</span>` : '';
   return `<button class="client" data-client="${c.id}"><h2>${esc(c.name)}</h2>
-    <div class="meta">${esc(c.domain)} · ${c.keywords} keywords</div><div class="state">${state}${review}</div></button>`;
+    <div class="meta">${esc(c.domain)} · ${c.keywords.toLocaleString()} keywords</div><div class="state">${state}${review}</div></button>`;
 }
 
 // ---------- One client ----------
-let filter = 'all';
-
-async function showClient(id) {
+async function openClient(id) {
   const mine = view;
-  const data = await api(`/api/clients/${id}`);
+  const data = await api(`/api/clients/${id}?month=newest`);   // the month of the newest run, if there is one
   if (mine !== view) return;
-  stopPolling();
   signout.hidden = false;
-  const {client, geos, run, keywords} = data;
-  const jobs = keywords.filter(k => k.job_id);
-  const active = run?.active;
-  const settled = jobs.filter(k => ['confirmed', 'unresolved', 'needs_location'].includes(k.status)).length;
-  const counts = {
-    up: jobs.filter(k => k.status === 'confirmed' && k.previous != null && k.rank < k.previous).length,
-    down: jobs.filter(k => k.status === 'confirmed' && k.previous != null && k.rank > k.previous).length,
-    attention: jobs.filter(k => ['unresolved', 'needs_location', 'recheck'].includes(k.status)).length,
-    top3: jobs.filter(k => k.status === 'confirmed' && k.rank <= 3).length,
-  };
-  const review = geos.filter(g => g.status === 'needs_review');
+  // month: the month on screen. started/applied/inflight keep refreshes in order.
+  cur = {id, month: data.month || thisMonth(), data, filter: 'all', rowKeys: null, rowHtml: new Map(), locKey: null,
+    editing: new Set(), started: 0, applied: 0, inflight: 0};
+  renderShell(data);
+  paint();
+  arm();
+}
+
+// Fetch fresh data for the client on screen and update the parts that change.
+async function reload() {
+  const c = cur;
+  if (!c) return;
+  const n = ++c.started;
+  c.inflight++;
+  let data;
+  try { data = await api(`/api/clients/${c.id}?month=${c.month}`); }
+  finally { c.inflight--; }
+  // Drop the answer if the page has moved on, the month was switched meanwhile, or a newer answer is already shown.
+  if (cur !== c || data.month !== c.month || n < c.applied) return;
+  c.applied = n;
+  c.data = data;
+  paint();
+  arm();
+}
+
+// One timer at a time: quick while checks run, slow while only rechecks wait, none when idle.
+function arm() {
+  clearTimeout(timer); timer = null;
+  const c = cur;
+  if (!c) return;
+  const s = summarize(c.data);
+  const wait = s.checking ? 4000 : s.recheck || c.data.elsewhere.length ? 60000 : null;
+  if (wait === null) return;
+  timer = setTimeout(() => {
+    if (cur !== c) return;
+    if (c.inflight) { arm(); return; }   // one refresh at a time
+    reload().catch(() => { if (cur === c) arm(); });
+  }, wait);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && cur && !cur.inflight && !dlg.open) reload().catch(() => {});
+});
+
+async function viewMonth(month) {
+  const c = cur;
+  if (!c || month === c.month) return;
+  c.month = month;
+  $('month').value = month;
+  setText('runMsg', '');
+  await reload();
+}
+
+function summarize(data) {
+  const jobs = data.keywords.filter(k => k.job_id);
+  const n = status => jobs.filter(k => k.status === status).length;
+  const confirmed = jobs.filter(k => k.status === 'confirmed');
+  const s = {total: jobs.length, confirmed: confirmed.length, unresolved: n('unresolved'), queued: n('queued'), running: n('running'),
+    recheck: n('recheck'), needsLocation: n('needs_location'), stopped: n('stopped')};
+  s.checking = s.queued + s.running;
+  s.done = s.confirmed + s.unresolved;
+  s.outOf = s.total - s.stopped;
+  s.top3 = confirmed.filter(k => k.rank <= 3).length;
+  s.up = confirmed.filter(k => k.last != null && k.rank < k.last).length;
+  s.down = confirmed.filter(k => k.last != null && k.rank > k.last).length;
+  s.nextRecheck = jobs.filter(k => k.status === 'recheck' && k.due_at).map(k => k.due_at).sort()[0] || null;
+  s.lastUpdate = jobs.map(k => k.updated_at).filter(Boolean).sort().at(-1) || null;
+  s.paused = jobs.some(k => k.status === 'queued' && k.reason);   // SerpApi refused a search; the server is waiting it out
+  return s;
+}
+
+function renderShell(data) {
+  const {client, keywords} = data;
   const geoNames = [...new Set(keywords.map(k => k.geo))];
+  app.innerHTML = `<button class="back" id="backBtn">&larr; All clients</button>
+  <div class="headrow"><div><h1>${esc(client.name)}</h1>
+    <p class="sub">${esc(client.domain)} · ${keywords.length.toLocaleString()} keywords · ${plural(geoNames.length, 'location')}</p></div>
+    <a class="btn" id="exportBtn" hidden></a></div>
 
-  app.innerHTML = `<button class="back" onclick="location.hash='#/'">&larr; All clients</button>
-  <div class="headrow"><div><h1>${esc(client.name)}</h1><p class="sub">${esc(client.domain)} · ${keywords.length} keywords · ${geoNames.length} locations</p></div>
-    ${run ? `<a class="btn" href="/api/clients/${client.id}/export?month=${run.month}">Export ${esc(monthName(run.month))} CSV</a>` : ''}</div>
-
-  ${review.length ? `<section class="card panel"><div class="lbl">Locations to confirm</div>
-    <p class="note">Google has no exact match for these. Pick where their keywords should be searched from; they are skipped until you do.</p>
-    ${review.map(g => `<form class="geo" data-geo="${esc(g.geo)}"><b>${esc(g.geo)}</b>
-      <select name="pick">${g.candidates.map(c => `<option value="${esc(c)}">${esc(c.replaceAll(',', ', '))}</option>`).join('')}<option value="__other">Other (ZIP code or city)</option></select>
-      <input name="other" placeholder="e.g. 85018,Arizona,United States" hidden>
-      <button class="btn">Use this</button></form>`).join('')}</section>` : ''}
+  <section class="card panel" id="locPanel"></section>
 
   <section class="card panel">
     <div class="runbar">
-      <label>Month<input type="month" id="month" value="${run?.month || thisMonth()}" style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:42px"></label>
-      <label>Keywords<select id="geoPick"><option value="">All locations (${keywords.length})</option>
+      <label>Month<input type="month" id="month" value="${esc(cur.month)}"></label>
+      <label>Keywords<select id="geoPick"><option value="">All locations (${keywords.length.toLocaleString()})</option>
         ${geoNames.map(g => `<option value="${esc(g)}">${esc(g)} (${keywords.filter(k => k.geo === g).length})</option>`).join('')}</select></label>
       <button class="btn red" id="runBtn">Run checks</button>
-      ${active ? '<button class="btn" id="stopBtn">Stop checks</button>' : ''}
+      <button class="btn" id="stopBtn" hidden>Stop checks</button>
     </div>
-    ${run ? `<div class="progress" aria-hidden="true"><i style="width:${jobs.length ? Math.round(settled / jobs.length * 100) : 0}%"></i></div>
-      <p class="note">${active ? `Checking ${esc(monthName(run.month))}: ${settled} of ${jobs.length} settled. Drops are rechecked ${run.recheck_minutes >= 60 ? Math.round(run.recheck_minutes / 60) + ' hours' : run.recheck_minutes + ' minutes'} later before they count.`
-        : `${esc(monthName(run.month))} finished ${localTime(run.finished_at)}.`}</p>` : '<p class="note" style="margin:12px 0 0">No checks yet for this client.</p>'}
-    <p class="err" id="runErr" role="alert"></p>
+    <div id="progressBox"></div>
+    <p class="msg" id="runMsg" role="status"></p>
   </section>
 
-  ${run ? `<div class="tiles">
-    <div class="card tile"><div class="lbl">Top 3</div><div class="n">${counts.top3}</div></div>
-    <div class="card tile"><div class="lbl">Moved up</div><div class="n" style="color:var(--green)">${counts.up}</div></div>
-    <div class="card tile"><div class="lbl">Confirmed drops</div><div class="n" style="color:var(--red)">${counts.down}</div></div>
-    <div class="card tile"><div class="lbl">Needs attention</div><div class="n">${counts.attention}</div></div></div>` : ''}
+  <div class="tiles" id="tiles" hidden></div>
 
-  <div class="seg" role="tablist">${[['all', 'All'], ['down', 'Drops'], ['up', 'Gains'], ['attention', 'Needs attention']]
-    .map(([k, l]) => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="seg" id="filters">${[['all', 'All'], ['down', 'Drops'], ['up', 'Gains'], ['attention', 'Needs attention']]
+    .map(([k, l]) => `<button data-f="${k}" class="${k === 'all' ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="tablewrap card"><table><thead><tr><th>Location</th><th>Keyword</th><th>Last</th><th>This check</th><th>Change</th><th>Map pack</th></tr></thead>
-    <tbody>${keywords.filter(k => matchesFilter(k)).map(row).join('') || '<tr><td colspan="6" class="muted">Nothing here.</td></tr>'}</tbody></table></div>`;
+    <tbody id="rows"></tbody></table></div>`;
 
-  app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f; showClient(id); });
-  app.querySelectorAll('tr[data-job]').forEach(tr => tr.onclick = () => showEvidence(Number(tr.dataset.job)));
-  app.querySelectorAll('form.geo').forEach(f => {
-    f.pick.onchange = () => { f.other.hidden = f.pick.value !== '__other'; };
-    f.onsubmit = async e => {
-      e.preventDefault();
-      const canonical = f.pick.value === '__other' ? f.other.value : f.pick.value;
-      try { await api(`/api/clients/${id}/geos`, {method: 'PUT', body: JSON.stringify({geo: f.dataset.geo, canonical})}); showClient(id); }
-      catch (err) { alert(err.message); }
-    };
+  $('backBtn').onclick = () => go('#/');
+  $('runBtn').onclick = runChecks;
+  $('stopBtn').onclick = stopChecks;
+  $('month').addEventListener('change', e => { if (MONTH.test(e.target.value)) viewMonth(e.target.value); });
+  $('progressBox').addEventListener('click', e => {
+    const b = e.target.closest('[data-view]');
+    if (b) viewMonth(b.dataset.view);
   });
-  document.getElementById('runBtn').onclick = async () => {
-    const btn = document.getElementById('runBtn');
-    const geo = document.getElementById('geoPick').value;
-    const count = keywords.filter(k => !geo || k.geo === geo).length;
-    const ok = await confirmAction({
-      title: `Check ${count} keyword${count === 1 ? '' : 's'}?`,
-      body: `${esc(client.name)} · ${geo ? esc(geo) : 'all locations'} · ${esc(monthName(document.getElementById('month').value))}<br>
-        This uses about <b>${(count * 3).toLocaleString()} SerpApi searches</b> (1 to 6 per keyword, more for keywords that are not found).`,
-      usage: true, confirm: 'Run checks'});
-    if (!ok) return;
-    btn.disabled = true;
-    try {
-      const res = await api(`/api/clients/${id}/runs`, {method: 'POST', body: JSON.stringify({month: document.getElementById('month').value, geo: document.getElementById('geoPick').value || undefined})});
-      await showClient(id);
-      if (res.skipped) document.getElementById('runErr').textContent = `${res.skipped} keyword${res.skipped > 1 ? 's were' : ' was'} already being checked and left as is.`;
-    } catch (err) { document.getElementById('runErr').textContent = err.message; btn.disabled = false; }
-  };
 
-  const stopBtn = document.getElementById('stopBtn');
-  if (stopBtn) stopBtn.onclick = async () => {
-    const ok = await confirmAction({title: 'Stop checks for this client?',
-      body: 'Keywords not checked yet are skipped and scheduled rechecks are cancelled. Searches already running finish and keep their results.',
-      confirm: 'Stop checks'});
-    if (!ok) return;
-    try {
-      const r = await api(`/api/clients/${id}/stop`, {method: 'POST'});
-      await showClient(id);
-      document.getElementById('runErr').textContent = `Stopped: ${r.dropped} not started, ${r.cancelled} rechecks cancelled.`;
-    } catch (err) { document.getElementById('runErr').textContent = err.message; }
-  };
+  $('filters').addEventListener('click', e => {
+    const b = e.target.closest('[data-f]');
+    if (!b || !cur) return;
+    cur.filter = b.dataset.f;
+    $('filters').querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b));
+    paintRows(true);
+  });
 
-  // While checks run, refresh this page's view. The checks themselves run on the server's schedule.
-  if (active) {
-    poller = setInterval(() => {
-      if (mine === view && !dlg.open) showClient(id).catch(() => {});
-    }, 10000);
+  const rows = $('rows');
+  rows.addEventListener('click', e => {
+    const tr = e.target.closest('tr[data-job]');
+    if (tr) showEvidence(Number(tr.dataset.job));
+  });
+  rows.addEventListener('keydown', e => {
+    const tr = e.target.closest('tr[data-job]');
+    if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); showEvidence(Number(tr.dataset.job)); }
+  });
+
+  const panel = $('locPanel');
+  const formFor = geo => [...panel.querySelectorAll('form.geo')].find(f => f.dataset.geo === geo);
+  panel.addEventListener('click', e => {
+    if (!cur) return;
+    const find = e.target.closest('[data-find]');
+    if (find) { findLocation(find.closest('form')); return; }
+    const toggle = e.target.closest('[data-change], [data-cancel]');
+    if (!toggle) return;
+    const opening = 'change' in toggle.dataset;
+    const geo = opening ? toggle.dataset.change : toggle.dataset.cancel;
+    if (opening) cur.editing.add(geo); else cur.editing.delete(geo);
+    cur.locKey = null;
+    paintLocations();
+    if (opening) formFor(geo)?.elements.q.focus();
+  });
+  panel.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.name === 'q') { e.preventDefault(); findLocation(e.target.closest('form')); }
+  });
+  panel.addEventListener('input', e => {
+    if (e.target.name === 'q') resetFinder(e.target.closest('form'), 'Press Find to look this up');
+  });
+  panel.addEventListener('change', e => {
+    if (e.target.name === 'pick') syncFinder(e.target.closest('form'));
+  });
+  panel.addEventListener('submit', e => { e.preventDefault(); saveLocation(e.target); });
+}
+
+function paint() {
+  const c = cur;
+  const s = summarize(c.data);
+  const ex = $('exportBtn');
+  ex.hidden = !s.confirmed;
+  if (s.confirmed) {
+    ex.href = `/api/clients/${c.id}/export?month=${c.month}`;
+    ex.textContent = `Export ${monthName(c.month)} CSV`;
+  }
+
+  paintLocations();
+  paintProgress(s);
+  $('stopBtn').hidden = !(s.checking || s.recheck || c.data.elsewhere.length);
+
+  const tiles = $('tiles');
+  tiles.hidden = !s.total;
+  if (s.total) tiles.innerHTML = `
+    <div class="card tile"><div class="lbl">Top 3</div><div class="n">${s.top3}</div></div>
+    <div class="card tile"><div class="lbl">Moved up</div><div class="n" style="color:var(--green)">${s.up}</div></div>
+    <div class="card tile"><div class="lbl">Confirmed drops</div><div class="n" style="color:var(--red)">${s.down}</div></div>
+    <div class="card tile"><div class="lbl">Needs attention</div><div class="n">${s.unresolved + s.needsLocation + s.recheck}</div></div>`;
+
+  paintRows(false);
+}
+
+function paintProgress(s) {
+  const c = cur;
+  const m = esc(monthName(c.month));
+  const pct = s.outOf ? Math.round(s.done / s.outOf * 100) : 0;
+  let line;
+  if (!s.total) line = `No checks yet for ${m}.`;
+  else if (s.checking) {
+    const mins = Math.max(1, Math.ceil(s.checking / c.data.pace));
+    line = `Checking ${m}: ${s.done} of ${s.outOf} done. About ${plural(mins, 'minute')} left.`;
+  } else if (s.recheck) {
+    line = `${m}: ${s.done} of ${s.outOf} done. ${plural(s.recheck, 'possible drop')} ${s.recheck === 1 ? 'gets' : 'get'} a second check`
+      + `${s.nextRecheck ? ` around ${esc(localTime(s.nextRecheck))}` : ''} before ${s.recheck === 1 ? 'it counts' : 'they count'}.`;
+  } else {
+    line = `${m}: ${s.done} of ${s.outOf} done${s.lastUpdate ? `, last checked ${esc(localTime(s.lastUpdate))}` : ''}.`;
+  }
+  if (s.paused) line += ' SerpApi is limiting searches right now (hourly limit reached, or no searches left), so checks are paused and pick up again on their own.';
+  if (s.needsLocation) line += ` ${plural(s.needsLocation, 'keyword')} waiting for a location to be confirmed above.`;
+  if (s.stopped) line += ` ${s.stopped} stopped.`;
+  const other = c.data.elsewhere.map(o => {
+    const parts = [];
+    if (o.checking) parts.push(`${o.checking} being checked`);
+    if (o.rechecks) parts.push(`${plural(o.rechecks, 'recheck')} waiting`);
+    return `<button type="button" class="link" data-view="${esc(o.month)}">${esc(monthName(o.month))}</button> (${parts.join(', ')})`;
+  });
+  $('progressBox').innerHTML = `${s.total ? `<div class="progress" aria-hidden="true"><i style="width:${pct}%"></i></div>` : ''}
+    <p class="note" id="progressLine" style="margin-top:12px">${line}</p>
+    ${other.length ? `<p class="note" id="elsewhere">Also in progress: ${other.join('; ')}.</p>` : ''}`;
+}
+
+// ---------- Locations ----------
+function paintLocations() {
+  const panel = $('locPanel');
+  const geos = cur.data.geos;
+  const key = JSON.stringify(geos.map(g => [g.geo, g.status, g.canonical]));
+  if (key === cur.locKey) return;
+  // Someone is working in this box; leave it alone until they are done.
+  if (cur.locKey !== null && panel.contains(document.activeElement)) return;
+  cur.locKey = key;
+  const review = geos.filter(g => g.status === 'needs_review');
+  const ok = geos.filter(g => g.status !== 'needs_review');
+  const wasOpen = panel.querySelector('details')?.open;
+  panel.innerHTML = `${review.length ? `<div class="lbl">Locations to confirm</div>
+      <p class="note">Google has no exact match for ${review.length === 1 ? 'this place' : 'these places'}. Type a city or ZIP code, press Find,
+      choose the right match, then click Use this. ${review.length === 1 ? 'Its' : 'Their'} keywords are skipped until you do.</p>
+      ${review.map(g => finderRow(g, true)).join('')}` : ''}
+    <details id="locList"${wasOpen ? ' open' : ''}><summary>Where each location is searched from (${ok.length})</summary>
+      ${ok.map(g => cur.editing.has(g.geo) ? finderRow(g, false)
+        : `<div class="geo"><b>${esc(g.geo)}</b><span class="where">${esc(pretty(g.canonical))}</span>
+           <button type="button" class="link" data-change="${esc(g.geo)}">Change</button></div>`).join('')}</details>
+    <p class="msg" id="locMsg" role="status"></p>`;
+}
+
+function finderRow(g, review) {
+  const opts = (g.candidates || []).map(c => `<option value="${esc(c)}">${esc(pretty(c))}</option>`).join('');
+  return `<form class="geo finder" data-geo="${esc(g.geo)}">
+    <b>${esc(g.geo)}</b>
+    <input name="q" placeholder="City or ZIP code" autocomplete="off" aria-label="City or ZIP code to search from for ${esc(g.geo)}">
+    <button type="button" class="btn" data-find>Find</button>
+    <select name="pick" aria-label="Matching Google locations for ${esc(g.geo)}">
+      <option value="">${opts ? 'Choose a location' : 'Find a location first'}</option>${opts}</select>
+    <button class="btn red" disabled>Use this</button>
+    ${review ? '' : `<button type="button" class="link" data-cancel="${esc(g.geo)}">Cancel</button>`}
+    <span class="msg" role="status"></span>
+  </form>`;
+}
+
+// "Use this" only works while a location from the current search is chosen.
+function syncFinder(form) { form.querySelector('button.red').disabled = !form.elements.pick.value; }
+
+// A new search throws the old matches away, so an earlier choice can never be saved by mistake,
+// and answers to earlier searches are ignored.
+function resetFinder(form, hint) {
+  form.dataset.search = Number(form.dataset.search || 0) + 1;
+  form.elements.pick.innerHTML = `<option value="">${esc(hint)}</option>`;
+  syncFinder(form);
+}
+
+async function findLocation(form) {
+  const msg = form.querySelector('.msg');
+  const q = form.elements.q.value.trim();
+  if (q.length < 2) { msg.textContent = 'Type a city or ZIP code first.'; form.elements.q.focus(); return; }
+  resetFinder(form, 'Looking...');
+  const search = form.dataset.search;
+  const current = () => form.isConnected && form.dataset.search === search;
+  msg.textContent = 'Looking...';
+  try {
+    const {results} = await api('/api/locations?q=' + encodeURIComponent(q));
+    if (!current()) return;
+    if (!results.length) {
+      form.elements.pick.innerHTML = '<option value="">No matches</option>';
+      msg.textContent = `Google has no place matching "${q}". Try a nearby city or a ZIP code.`;
+      return;
+    }
+    form.elements.pick.innerHTML = '<option value="">Choose a location</option>' + results.map(r =>
+      `<option value="${esc(r.canonical)}">${esc(pretty(r.canonical))}${r.type ? ` (${esc(r.type)})` : ''}</option>`).join('');
+    if (results.length === 1) form.elements.pick.value = results[0].canonical;
+    syncFinder(form);
+    msg.textContent = results.length === 1 ? 'One match found. Click Use this to save it.' : `${results.length} matches. Choose one, then click Use this.`;
+    form.elements.pick.focus();
+  } catch (err) {
+    if (!(err instanceof SignedOut) && current()) msg.textContent = err.message;
   }
 }
 
-function matchesFilter(k) {
-  if (filter === 'all') return true;
-  if (filter === 'attention') return ['unresolved', 'needs_location', 'recheck'].includes(k.status);
-  if (k.status !== 'confirmed' || k.previous == null) return false;
-  return filter === 'up' ? k.rank < k.previous : k.rank > k.previous;
+async function saveLocation(form) {
+  const c = cur;
+  const msg = form.querySelector('.msg');
+  const geo = form.dataset.geo;
+  const canonical = form.elements.pick.value;
+  if (!canonical) return;
+  const btn = form.querySelector('button.red');
+  btn.disabled = true;
+  msg.textContent = 'Saving...';
+  try {
+    const r = await api(`/api/clients/${c.id}/geos`, {method: 'PUT', body: JSON.stringify({geo, canonical})});
+    if (cur !== c) return;
+    c.editing.delete(geo);
+    c.locKey = null;
+    await reload();
+    if (cur !== c) return;
+    setText('locMsg', `Saved. ${geo} is searched from ${pretty(r.canonical)}.`
+      + (r.requeued ? ` ${plural(r.requeued, 'keyword')} that ${r.requeued === 1 ? 'was' : 'were'} waiting ${r.requeued === 1 ? 'is' : 'are'} now being checked.` : ''));
+  } catch (err) {
+    syncFinder(form);
+    if (!(err instanceof SignedOut) && form.isConnected) msg.textContent = err.message;
+  }
 }
 
-function rankText(n) { return n == null ? '<span class="muted">-</span>' : n >= 50 ? 'Not in top 50' : `#${n}`; }
+// ---------- Running and stopping checks ----------
+async function runChecks() {
+  const c = cur;
+  // What gets checked is fixed here, when the button is pressed; the confirmation shows exactly this.
+  const month = $('month').value;
+  const geo = $('geoPick').value;
+  setText('runMsg', '');
+  if (!MONTH.test(month)) { setText('runMsg', 'Choose a month first.'); return; }
+  if (month !== c.month) {
+    try { await viewMonth(month); } catch (err) { if (!(err instanceof SignedOut)) setText('runMsg', err.message); return; }
+    if (cur !== c) return;
+  }
+  const needsReview = new Set(c.data.geos.filter(g => g.status === 'needs_review').map(g => g.geo));
+  const list = c.data.keywords.filter(k => !geo || k.geo === geo);
+  const busy = list.filter(k => PENDING.includes(k.status)).length;
+  const waiting = list.filter(k => !PENDING.includes(k.status) && needsReview.has(k.geo)).length;
+  const count = list.length - busy - waiting;
+  if (!count && !waiting) { setText('runMsg', 'These keywords are already being checked.'); return; }
+  if (!count) { setText('runMsg', 'Confirm the location above first. These keywords cannot be searched until then.'); return; }
 
-function row(k) {
+  const extras = [];
+  if (busy) extras.push(`${plural(busy, 'keyword')} already being checked ${busy === 1 ? 'is' : 'are'} left as ${busy === 1 ? 'it is' : 'they are'}.`);
+  if (waiting) extras.push(`${plural(waiting, 'keyword')} will wait until ${waiting === 1 ? 'its' : 'their'} location is confirmed.`);
+  const ok = await confirmAction({
+    title: `Check ${plural(count, 'keyword')}?`,
+    body: `${esc(c.data.client.name)} · ${geo ? esc(geo) : 'all locations'} · ${esc(monthName(month))}<br>
+      This uses about <b>${(count * 3).toLocaleString()} SerpApi searches</b> (1 to 6 per keyword; more for keywords that are not found).
+      ${extras.length ? `<br>${extras.map(esc).join(' ')}` : ''}`,
+    usage: true, confirm: 'Run checks'});
+  if (!ok || cur !== c) return;
+
+  const btn = $('runBtn');
+  btn.disabled = true;
+  try {
+    const r = await api(`/api/clients/${c.id}/runs`, {method: 'POST', body: JSON.stringify({month, geo: geo || undefined})});
+    if (cur !== c) return;
+    if (c.month === month) await reload();
+    setText('runMsg', `Started ${plural(r.jobs, 'keyword')} for ${monthName(month)}. The first results show within a minute.`);
+  } catch (err) {
+    if (!(err instanceof SignedOut)) setText('runMsg', err.message);
+  } finally {
+    if (btn.isConnected) btn.disabled = false;
+  }
+}
+
+async function stopChecks() {
+  const c = cur;
+  const others = c.data.elsewhere.map(o => monthName(o.month));
+  const ok = await confirmAction({title: 'Stop all checks for this client?',
+    body: `Keywords not checked yet are skipped and scheduled rechecks are cancelled. Searches already running finish and keep their results.
+      ${others.length ? `<br>This also stops the checks still open in ${esc(others.join(', '))}.` : ''}`,
+    confirm: 'Stop checks'});
+  if (!ok || cur !== c) return;
+  try {
+    const r = await api(`/api/clients/${c.id}/stop`, {method: 'POST'});
+    if (cur !== c) return;
+    await reload();
+    setText('runMsg', `Stopped. ${plural(r.dropped, 'keyword')} not started, ${plural(r.cancelled, 'recheck')} cancelled.`);
+  } catch (err) {
+    if (!(err instanceof SignedOut)) setText('runMsg', err.message);
+  }
+}
+
+// ---------- The keyword table ----------
+function matchesFilter(k, filter) {
+  if (filter === 'all') return true;
+  if (filter === 'attention') return ['unresolved', 'needs_location', 'recheck'].includes(k.status);
+  if (k.status !== 'confirmed' || k.last == null) return false;
+  return filter === 'up' ? k.rank < k.last : k.rank > k.last;
+}
+
+// Rows are only replaced when their content changes, so a refresh cannot swallow a click or drop keyboard focus.
+function paintRows(rebuild) {
+  const c = cur;
+  const body = $('rows');
+  const list = c.data.keywords.filter(k => matchesFilter(k, c.filter));
+  const keys = list.map(k => k.id).join(',');
+  if (rebuild || keys !== c.rowKeys) {
+    c.rowKeys = keys;
+    c.rowHtml = new Map(list.map(k => [k.id, rowHtml(k)]));
+    body.innerHTML = list.map(k => c.rowHtml.get(k.id)).join('') || '<tr><td colspan="6" class="muted">Nothing here.</td></tr>';
+    return;
+  }
+  for (const k of list) {
+    const html = rowHtml(k);
+    if (c.rowHtml.get(k.id) === html) continue;
+    c.rowHtml.set(k.id, html);
+    const find = () => body.querySelector(`tr[data-k="${k.id}"]`);
+    const tr = find();
+    const focused = document.activeElement === tr;
+    tr.outerHTML = html;
+    if (focused) find().focus();
+  }
+}
+
+const rankText = n => n == null ? '-' : n >= 50 ? 'Not in top 50' : `#${n}`;
+const rankCell = n => n == null ? '<span class="muted">-</span>' : rankText(n);
+
+function rowHtml(k) {
   const status = {
     queued: '<span class="muted">Waiting</span>',
     running: '<span class="badge b-warn">Checking</span>',
-    recheck: `<span class="badge b-warn">Recheck ${k.due_at ? localTime(k.due_at) : ''}</span>`,
+    recheck: `<span class="badge b-warn">Recheck ${k.due_at ? esc(localTime(k.due_at)) : ''}</span>`,
     unresolved: '<span class="badge b-warn">Results unstable</span>',
     needs_location: '<span class="badge b-warn">Choose location</span>',
     stopped: '<span class="badge b-flat">Stopped</span>',
   }[k.status];
-  const now = k.status === 'confirmed' ? `<td class="num">${rankText(k.rank)}</td>` : `<td>${status || '<span class="muted">Not checked</span>'}</td>`;
+  const now = k.status === 'confirmed' ? `<td class="num">${rankCell(k.rank)}</td>` : `<td>${status || '<span class="muted">Not checked</span>'}</td>`;
   let change = '';
-  if (k.status === 'confirmed' && k.previous != null) {
-    const d = k.previous - k.rank;
+  if (k.status === 'confirmed' && k.last != null) {
+    const d = k.last - k.rank;
     change = d > 0 ? `<span class="badge b-up">Up ${d}</span>` : d < 0 ? `<span class="badge b-down">Down ${-d}</span>` : '<span class="badge b-flat">No change</span>';
   } else if (k.status === 'confirmed') change = '<span class="badge b-flat">First check</span>';
   const map = k.map_rank ? `#${k.map_rank}` : '<span class="muted">-</span>';
-  return `<tr class="${k.job_id ? 'row' : ''}" ${k.job_id ? `data-job="${k.job_id}" tabindex="0"` : ''}>
-    <td class="muted">${esc(k.geo)}</td><td>${esc(k.keyword)}</td><td class="num">${rankText(k.job_id ? k.previous : lastFromSheet(k.history))}</td>
+  const open = k.job_id ? ` class="row" data-job="${k.job_id}" tabindex="0" title="Show the proof for this keyword"` : '';
+  return `<tr data-k="${k.id}"${open}>
+    <td class="muted">${esc(k.geo)}</td><td>${esc(k.keyword)}</td><td class="num">${rankCell(k.last)}</td>
     ${now}<td>${change}</td><td>${map}</td></tr>`;
 }
 
-function lastFromSheet(history) {
-  const key = Object.keys(history).sort().reverse().find(m => history[m].kind === 'rank');
-  return key ? history[key].rank : null;
-}
+// ---------- Pop-up windows ----------
+dlg.addEventListener('click', e => {
+  if (e.target === dlg || e.target.closest('[data-close]')) dlg.close();   // the X, or anywhere outside the window
+});
 
-// ---------- Confirm ----------
 // A small yes/no window. With usage, it also shows how many SerpApi searches are left.
 function confirmAction({title, body, confirm, usage = false}) {
   return new Promise(resolve => {
+    const mine = ++dlgUse;
     dlg.innerHTML = `<div class="dlghead"><h2 style="margin:0;font-size:20px">${esc(title)}</h2></div>
       <div class="ev"><p style="margin:6px 0 0">${body}</p>${usage ? '<p class="note" id="usageLine">Checking your SerpApi balance...</p>' : ''}
       <div style="display:flex;gap:10px;justify-content:flex-end;margin:18px 0 14px">
         <button class="btn" id="dlgNo">Cancel</button><button class="btn red" id="dlgYes">${esc(confirm)}</button></div></div>`;
-    const done = v => { dlg.close(); resolve(v); };
-    dlg.querySelector('#dlgNo').onclick = () => done(false);
-    dlg.querySelector('#dlgYes').onclick = () => done(true);
-    dlg.oncancel = () => resolve(false);
-    dlg.showModal();
-    if (usage) api('/api/usage').then(u => {
-      const line = dlg.querySelector('#usageLine');
-      if (line) line.textContent = u.searchesLeft == null ? 'SerpApi balance unavailable right now.' : `SerpApi searches left: ${u.searchesLeft.toLocaleString()}`;
-    }).catch(() => {});
+    let answer = false;
+    $('dlgYes').onclick = () => { answer = true; dlg.close(); };
+    $('dlgNo').onclick = () => dlg.close();
+    dlg.addEventListener('close', () => resolve(answer), {once: true});
+    if (!dlg.open) dlg.showModal();
+    const showUsage = text => { if (mine === dlgUse) setText('usageLine', text); };
+    if (usage) api('/api/usage')
+      .then(u => showUsage(u.searchesLeft == null ? 'SerpApi balance unavailable right now.' : `SerpApi searches left: ${u.searchesLeft.toLocaleString()}`))
+      .catch(() => showUsage('SerpApi balance unavailable right now.'));
   });
 }
 
-// ---------- Evidence ----------
+// The proof behind one keyword's number: every check, when it ran, and what Google showed.
 async function showEvidence(jobId) {
-  const {job, checks} = await api(`/api/jobs/${jobId}`);
-  const verdict = {
-    confirmed: `Recorded: ${rankText(job.rank).replace(/<[^>]+>/g, '')}`,
-    unresolved: 'Not recorded: the checks disagreed, so last month\'s number stays',
-    recheck: `Waiting for a recheck at ${localTime(job.due_at)}`,
-    needs_location: 'Waiting for a search location',
-    stopped: 'Stopped by the team; not recorded',
-  }[job.status] || 'Waiting to be checked';
-  dlg.innerHTML = `<div class="dlghead"><div><div class="lbl">${esc(job.geo)} · ${job.status === 'needs_location' ? 'search location not chosen yet' : `searched from ${esc((job.canonical || 'the whole US').replaceAll(',', ', '))}`}</div>
-      <h2 style="margin:4px 0 0;font-size:20px">${esc(job.keyword)}</h2>
-      <p class="sub">Last confirmed: ${rankText(job.previous).replace(/<[^>]+>/g, '')}. ${esc(verdict)}.</p></div>
-    <button class="x" aria-label="Close" onclick="document.getElementById('evidence').close()">&times;</button></div>
-    <div class="ev">${checks.map(c => checkBlock(c, job)).join('') || '<p class="note">No checks yet.</p>'}</div>`;
-  dlg.showModal();
+  const mine = ++dlgUse;
+  dlg.innerHTML = `<div class="dlghead"><div><h2 style="margin:4px 0 0;font-size:20px">Loading the proof...</h2></div>
+    <button class="x" aria-label="Close" data-close>&times;</button></div><div class="ev"></div>`;
+  if (!dlg.open) dlg.showModal();
+  const current = () => mine === dlgUse && dlg.open;   // still the window this request was for
+  try {
+    const {job, checks} = await api(`/api/jobs/${jobId}`);
+    if (!current()) return;
+    const verdict = {
+      confirmed: `Recorded: ${rankText(job.rank)}`,
+      unresolved: "Not recorded: the checks disagreed, so last month's number stays",
+      recheck: `Waiting for a second check around ${localTime(job.due_at)}`,
+      needs_location: 'Waiting for a search location',
+      stopped: 'Stopped by the team; not recorded',
+    }[job.status] || 'Waiting to be checked';
+    const from = job.status === 'needs_location' ? 'search location not chosen yet' : `searched from ${esc(pretty(job.canonical))}`;
+    dlg.innerHTML = `<div class="dlghead"><div><div class="lbl">${esc(job.geo)} · ${from}</div>
+        <h2 style="margin:4px 0 0;font-size:20px">${esc(job.keyword)}</h2>
+        <p class="sub">Last confirmed: ${rankText(job.previous)}. ${esc(verdict)}.</p></div>
+      <button class="x" aria-label="Close" data-close>&times;</button></div>
+      <div class="ev">${checks.map(checkBlock).join('') || '<p class="note">No checks yet.</p>'}</div>`;
+  } catch (err) {
+    if (!current() || err instanceof SignedOut) return;
+    dlg.querySelector('h2').textContent = 'The proof did not load';
+    dlg.querySelector('.ev').innerHTML = `<p class="err">${esc(err.message)}</p>`;
+  }
 }
 
-function checkBlock(c, job) {
-  const what = c.state === 'found' ? `Found at #${c.rank}` : c.state === 'absent' ? `Not in the ${c.results_seen} results Google served` : `Check did not finish: ${esc(c.reason || '')}`;
+function checkBlock(c) {
+  const what = c.state === 'found' ? `Found at #${c.rank}` : c.state === 'absent' ? `Not in the ${c.results_seen} results Google served`
+    : `Check did not finish: ${esc(c.reason || 'no reason recorded')}`;
   const map = c.map_rank ? `In the map pack at #${c.map_rank}` : c.map_shown ? 'Map pack shown, client not in it' : 'No map pack on this search';
-  return `<div class="check"><div><b>${what}</b> <span class="muted">· ${localTime(c.checked_at)} · ${c.searches} search${c.searches === 1 ? '' : 'es'} · ${map}</span></div>
+  let site = '';
+  try { site = c.matched_url ? new URL(c.matched_url).hostname.replace(/^www\./, '') : ''; } catch { /* leave it unmarked */ }
+  return `<div class="check"><div><b>${what}</b> <span class="muted">· ${esc(localTime(c.checked_at))} · ${plural(c.searches, 'search', 'searches')} · ${map}</span></div>
     ${c.matched_url ? `<div class="note">Page: <a href="${esc(c.matched_url)}" target="_blank" rel="noopener">${esc(c.matched_url)}</a></div>` : ''}
     ${c.top_results.length ? `<div class="note" style="margin-top:6px">What Google showed first:</div>
-      <ol>${c.top_results.map(h => `<li class="${h && job.keyword && c.matched_url && c.matched_url.includes(h) ? 'hit' : ''}">${esc(h || 'unidentified result')}</li>`).join('')}</ol>` : ''}</div>`;
+      <ol>${c.top_results.map(h => `<li class="${h && site && (h === site || h.endsWith('.' + site) || site.endsWith('.' + h)) ? 'hit' : ''}">${esc(h || 'unidentified result')}</li>`).join('')}</ol>` : ''}</div>`;
 }
 
-route().catch(() => {});
+route();
