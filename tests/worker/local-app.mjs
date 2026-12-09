@@ -56,7 +56,7 @@ async function asset(request, root) {
 
 // screens: a folder of page files to serve in place of the current ones, for testing an older build of the page.
 export async function startApp({ search = () => Response.json({ organic_results: [{ link: 'https://example.test/firm' }] }),
-  screens = publicRoot } = {}) {
+  screens = publicRoot, bindings = {} } = {}) {
   const bundle = await build({
     entryPoints: [fileURLToPath(new URL('src/index.js', workerRoot))],
     format: 'esm', bundle: true, write: false, external: ['node:*'],
@@ -65,7 +65,7 @@ export async function startApp({ search = () => Response.json({ organic_results:
     name: 'rankings-regression-test', modules: true, script: bundle.outputFiles[0].text,
     compatibilityDate: '2026-11-01', cf: false, d1Databases: ['DB'],
     // A real cron tick keeps working for most of a minute; tests use a short one.
-    bindings: { TEAM_PASSWORD: password, SESSION_SECRET: 'fixture-secret', SERPAPI_KEY: 'fixture-key', TICK_BUDGET_MS: '300' },
+    bindings: { TEAM_PASSWORD: password, SESSION_SECRET: 'fixture-secret', SERPAPI_KEY: 'fixture-key', TICK_BUDGET_MS: '300', ...bindings },
     serviceBindings: { ASSETS: request => asset(request, screens) }, outboundService: request => provider(request, search),
   }));
   try {

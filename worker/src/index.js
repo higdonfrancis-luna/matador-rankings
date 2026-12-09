@@ -111,7 +111,7 @@ function previewSheet(body) {
 
 async function listClients(env) {
   const rows = (await env.DB.prepare(`
-    SELECT c.id, c.name, c.domain,
+    SELECT c.id, c.name, c.domain, c.schedule, c.schedule_day,
       (SELECT COUNT(*) FROM keywords k WHERE k.client_id = c.id) AS keywords,
       (SELECT COUNT(*) FROM geos g WHERE g.client_id = c.id AND g.status = 'needs_review') AS geos_to_review,
       (SELECT month FROM runs WHERE client_id = c.id ORDER BY id DESC LIMIT 1) AS month,
@@ -125,7 +125,7 @@ async function listClients(env) {
 
 async function getClient(env, id, wanted) {
   const db = env.DB;
-  const client = await db.prepare(`SELECT id, name, domain, firm_name, created_at FROM clients WHERE id = ?`).bind(id).first();
+  const client = await db.prepare(`SELECT id, name, domain, firm_name, created_at, schedule, schedule_day FROM clients WHERE id = ?`).bind(id).first();
   if (!client) return fail('Client not found', 404);
   const geos = (await db.prepare(`SELECT geo, status, canonical, note, candidates FROM geos WHERE client_id = ? ORDER BY geo`).bind(id).all())
     .results.map(g => ({...g, candidates: JSON.parse(g.candidates)}));
@@ -262,6 +262,45 @@ async function startRun(env, id, body) {
     queued: total - waiting, waiting});
 }
 
+// The date and time where the team works; schedules are in Central time.
+function centralNow(now) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short'}).formatToParts(now).map(x => [x.type, x.value]));
+  return {date: `${p.year}-${p.month}-${p.day}`, month: `${p.year}-${p.month}`, day: Number(p.day), hour: Number(p.hour),
+    weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday)};
+}
+
+// The team chooses, per client, whether checks start on their own: off, every week on a weekday, or every month on a day.
+async function setSchedule(env, id, body) {
+  const schedule = String(body.schedule || '');
+  const day = Number(body.day);
+  if (!['off', 'weekly', 'monthly'].includes(schedule)) return fail('Choose Off, Every week or Every month');
+  if (schedule === 'weekly' && !(Number.isInteger(day) && day >= 0 && day <= 6)) return fail('Choose a day of the week');
+  if (schedule === 'monthly' && !(Number.isInteger(day) && day >= 1 && day <= 28)) return fail('Choose a day from 1 to 28');
+  // Today counts as already handled, so saving a schedule never starts a run on the spot; the first one is the next due day.
+  const today = centralNow(new Date(env.SCHEDULE_NOW || Date.now())).date;
+  const r = await env.DB.prepare(`UPDATE clients SET schedule = ?, schedule_day = ?, last_scheduled = ? WHERE id = ?`)
+    .bind(schedule, schedule === 'off' ? null : day, today, id).run();
+  if (!r.meta.changes) return fail('Client not found', 404);
+  return json({ok: true, schedule, day: schedule === 'off' ? null : day});
+}
+
+// Called by the cron tick. From 6 AM Central on a client's due day, start its checks for the current month, once.
+async function startScheduled(env) {
+  const t = centralNow(new Date(env.SCHEDULE_NOW || Date.now()));
+  if (t.hour < 6) return;
+  // Marking the day and picking the clients is one statement, so overlapping ticks cannot start a client twice.
+  const due = (await env.DB.prepare(`UPDATE clients SET last_scheduled = ?
+    WHERE (last_scheduled IS NULL OR last_scheduled != ?)
+      AND ((schedule = 'weekly' AND schedule_day = ?) OR (schedule = 'monthly' AND schedule_day = ?))
+    RETURNING id`).bind(t.date, t.date, t.weekday, t.day).all()).results;
+  for (const c of due) {
+    const keywords = (await env.DB.prepare(`SELECT id FROM keywords WHERE client_id = ?`).bind(c.id).all()).results.map(k => k.id);
+    const res = await startRun(env, c.id, {month: t.month, keywords});
+    if (!res.ok) console.log('scheduled run not started', c.id, await res.text());
+  }
+}
+
 // Stop a client's runs that still have work: keywords not yet checked are dropped (nothing was spent
 // on them), rechecks are cancelled, and checks already in flight finish and keep their result.
 async function stopRuns(env, id) {
@@ -339,6 +378,7 @@ async function api(request, env, ctx) {
   if ((m = path.match(/^\/api\/clients\/(\d+)\/runs$/)) && method === 'POST') return startRun(env, Number(m[1]), body);
   if (path === '/api/locations' && method === 'GET') return searchLocations(url.searchParams.get('q'));
   if ((m = path.match(/^\/api\/clients\/(\d+)\/stop$/)) && method === 'POST') return stopRuns(env, Number(m[1]));
+  if ((m = path.match(/^\/api\/clients\/(\d+)\/schedule$/)) && method === 'PUT') return setSchedule(env, Number(m[1]), body);
   if (path === '/api/usage' && method === 'GET') return usage(env);
   if ((m = path.match(/^\/api\/clients\/(\d+)\/export$/)) && method === 'GET') return exportCsv(env, Number(m[1]), url.searchParams.get('month'));
   if ((m = path.match(/^\/api\/jobs\/(\d+)$/)) && method === 'GET') return getJob(env, Number(m[1]));
@@ -368,6 +408,7 @@ export default {
   // Checks run here, on the schedule, never inside a page request: a request's background work
   // is cut off about 30 seconds after its reply, which would strand checks half-done.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(processDue(env).catch(e => console.error('processDue failed', e?.stack || e)));
+    ctx.waitUntil(startScheduled(env).catch(e => console.error('startScheduled failed', e?.stack || e))
+      .then(() => processDue(env)).catch(e => console.error('processDue failed', e?.stack || e)));
   },
 };

@@ -51,7 +51,7 @@ h1{font-size:28px;line-height:1.15;margin:0}
 .geo:first-of-type{border-top:0}
 .geo b{min-width:170px}
 .runbar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
-.runbar label{display:grid;gap:6px;font-size:14px;font-weight:500}
+.runbar label,.runbar .field{display:grid;gap:6px;font-size:14px;font-weight:500}
 .progress{height:8px;background:#EEE;border-radius:6px;overflow:hidden;margin:14px 0 6px}
 .progress i{display:block;height:100%;background:var(--red);width:0}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:14px;margin-bottom:18px}
@@ -88,6 +88,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .geo input{flex:1 1 170px;max-width:230px}
 .geo select{flex:1 1 240px;max-width:400px}
 .geo .msg{margin:0;flex-basis:100%}
+.sched{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .bulk td input{border:1px solid var(--line);border-radius:8px;padding:7px 10px;width:100%;min-width:170px;background:#fff}
 .bulk td{vertical-align:middle}
 details summary{cursor:pointer;font-weight:600;padding:2px 0}
