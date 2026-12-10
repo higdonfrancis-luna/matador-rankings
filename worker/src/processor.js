@@ -9,6 +9,7 @@
 import {checkKeyword} from '../../engine/src/engine.js';
 import {decide} from '../../engine/src/confirm.js';
 import {serpApiFetcher} from '../../engine/src/serpapi.js';
+import {serperFetcher} from '../../engine/src/serper.js';
 
 const POOL = 6;                   // one invocation may hold 6 outbound connections
 const BUDGET_MS = 45000;          // stop taking new jobs after this; the next cron tick follows
@@ -16,7 +17,11 @@ const MAX_JOBS_PER_TICK = 60;     // keeps one invocation well inside its reques
 const MAX_RUNNING = 12;           // checks in flight at once, across overlapping ticks
 const STALE_MINUTES = 16;         // a cron invocation cannot outlive 15 minutes, so its claims are dead by then
 const MAX_CHECKS = 3;
-const THROTTLE_WAIT_MS = 5 * 60000; // how long to leave SerpApi alone after it refuses a search
+const THROTTLE_WAIT_MS = 5 * 60000; // how long to leave the search provider alone after it refuses a search
+
+// Which provider runs the searches: SEARCH_PROVIDER "serper" (wrangler.toml) uses Serper; anything else uses SerpApi.
+const useSerper = env => env.SEARCH_PROVIDER === 'serper';
+export const providerName = env => useSerper(env) ? 'Serper' : 'SerpApi';
 
 // Roughly how many keywords settle per minute; the screens use it for time estimates.
 export const PACE_PER_MINUTE = 30;
@@ -64,9 +69,10 @@ export async function processDue(env, {budgetMs = Number(env.TICK_BUDGET_MS) || 
   await sweep(db);
   const deadline = Date.now() + budgetMs;
   const idleWait = Math.min(5000, Math.max(250, budgetMs / 8));
-  const fetchPage = serpApiFetcher(env.SERPAPI_KEY);
+  const fetchPage = useSerper(env) ? serperFetcher(env.SERPER_API_KEY) : serpApiFetcher(env.SERPAPI_KEY);
+  const provider = providerName(env);
   let processed = 0;
-  let throttled = false;   // SerpApi refused a search; take no more jobs this minute
+  let throttled = false;   // the provider refused a search; take no more jobs this minute
   const open = () => !throttled && Date.now() < deadline && processed < MAX_JOBS_PER_TICK;
 
   const worker = async () => {
@@ -74,7 +80,7 @@ export async function processDue(env, {budgetMs = Number(env.TICK_BUDGET_MS) || 
       const job = await claimNext(db);
       if (!job) return;
       processed++;
-      if (await settle(db, job, fetchPage) === 'throttled') throttled = true;
+      if (await settle(db, job, fetchPage, provider) === 'throttled') throttled = true;
     }
   };
   // Work while there is work; when the line is empty, look again every few seconds so a run
@@ -88,7 +94,7 @@ export async function processDue(env, {budgetMs = Number(env.TICK_BUDGET_MS) || 
   return {processed, throttled};
 }
 
-async function settle(db, job, fetchPage) {
+async function settle(db, job, fetchPage, provider) {
   try {
     const saved = (await db.prepare(`SELECT state, rank, results_seen, map_rank, checked_at FROM checks WHERE job_id = ? ORDER BY id`)
       .bind(job.id).all()).results;
@@ -106,11 +112,11 @@ async function settle(db, job, fetchPage) {
     const stopped = `(SELECT stopped_at FROM runs WHERE runs.id = jobs.run_id) IS NOT NULL`;
 
     if (check.throttled) {
-      // Not a result and not a failed attempt: the job goes back in line and waits for SerpApi to allow more.
+      // Not a result and not a failed attempt: the job goes back in line and waits for the provider to allow more.
       await db.prepare(`UPDATE jobs SET due_at = ?, updated_at = datetime('now'),
           status = CASE WHEN ${stopped} THEN 'stopped' ELSE 'queued' END,
-          reason = CASE WHEN ${stopped} THEN 'Stopped by the team' ELSE 'Paused: SerpApi is limiting searches' END
-        ${mine}`).bind(sqlTime(Date.now() + THROTTLE_WAIT_MS), job.id, job.generation).run();
+          reason = CASE WHEN ${stopped} THEN 'Stopped by the team' ELSE ? END
+        ${mine}`).bind(sqlTime(Date.now() + THROTTLE_WAIT_MS), `Paused: ${provider} is limiting searches`, job.id, job.generation).run();
       return 'throttled';
     }
 

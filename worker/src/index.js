@@ -3,8 +3,9 @@
 import {importSheet, exportSheet} from '../../engine/src/importer.js';
 import {resolveGeo, mainState, COUNTRY_CODES} from '../../engine/src/locations.js';
 import {SERPAPI} from '../../engine/src/serpapi.js';
+import {SERPER} from '../../engine/src/serper.js';
 import {signIn, signOutCookie, isSignedIn} from './auth.js';
-import {processDue, PACE_PER_MINUTE} from './processor.js';
+import {processDue, PACE_PER_MINUTE, providerName} from './processor.js';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {status, headers: {'Content-Type': 'application/json', ...headers}});
@@ -152,7 +153,7 @@ async function getClient(env, id, wanted) {
   // Searches that were already under way when the team pressed Stop; they finish and then the run is over.
   const stopping = await db.prepare(`SELECT COUNT(*) AS n FROM jobs j JOIN runs r ON r.id = j.run_id
     WHERE r.client_id = ? AND r.stopped_at IS NOT NULL AND j.status = 'running'`).bind(id).first('n');
-  const page = {client, geos, month, elsewhere, stopping, pace: PACE_PER_MINUTE};
+  const page = {client, geos, month, elsewhere, stopping, pace: PACE_PER_MINUTE, provider: providerName(env)};
   if (wanted !== null) return json({...page, keywords: keywords.map(({history, previous, ...k}) => k)});
 
   // A tab opened before pages could notice a new version asks without a month and reads the older shape
@@ -320,9 +321,14 @@ async function stopRuns(env, id) {
   return json({dropped: dropped.meta.changes, cancelled: cancelled.meta.changes});
 }
 
-// SerpApi's own account endpoint is free; it tells the team how many searches are left before a run.
+// The provider's own account endpoint is free; it tells the team how many searches are left before a run.
 async function usage(env) {
   try {
+    if (providerName(env) === 'Serper') {
+      const r = await fetch(`${SERPER}/account`, {headers: {'X-API-KEY': env.SERPER_API_KEY}, signal: AbortSignal.timeout(10000)});
+      const a = r.ok ? await r.json() : {};
+      return json({searchesLeft: a.balance ?? null});
+    }
     const r = await fetch(`${SERPAPI}/account.json?api_key=${encodeURIComponent(env.SERPAPI_KEY)}`, {signal: AbortSignal.timeout(10000)});
     const a = r.ok ? await r.json() : {};
     return json({searchesLeft: a.total_searches_left ?? null});
