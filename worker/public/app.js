@@ -374,7 +374,7 @@ function summarize(data) {
   s.down = confirmed.filter(k => k.last != null && k.rank > k.last).length;
   s.nextRecheck = jobs.filter(k => k.status === 'recheck' && k.due_at).map(k => k.due_at).sort()[0] || null;
   s.lastUpdate = jobs.map(k => k.updated_at).filter(Boolean).sort().at(-1) || null;
-  s.paused = jobs.some(k => k.status === 'queued' && k.reason);   // SerpApi refused a search; the server is waiting it out
+  s.paused = jobs.some(k => k.status === 'queued' && k.reason);   // the provider refused a search; the server is waiting it out
   return s;
 }
 
@@ -515,7 +515,7 @@ function paintProgress(s) {
   } else {
     line = `${m}: ${s.done} of ${s.outOf} done${s.lastUpdate ? `, last checked ${esc(localTime(s.lastUpdate))}` : ''}.`;
   }
-  if (s.paused) line += ' SerpApi is limiting searches right now (hourly limit reached, or no searches left), so checks are paused and pick up again on their own.';
+  if (s.paused) line += ` ${esc(c.data.provider)} is limiting searches right now (hourly limit reached, or no searches left), so checks are paused and pick up again on their own.`;
   if (s.needsLocation) line += ` ${plural(s.needsLocation, 'keyword')} waiting for a location to be confirmed above.`;
   if (s.stopped) line += ` ${s.stopped} stopped.`;
   const other = c.data.elsewhere.map(o => {
@@ -684,9 +684,9 @@ async function runChecks() {
   const ok = await confirmAction({
     title: `Check ${plural(count, 'keyword')}?`,
     body: `${esc(c.data.client.name)} · ${geo ? esc(geo) : 'all locations'} · ${esc(monthName(month))}<br>
-      This uses about <b>${(count * 3).toLocaleString()} SerpApi searches</b> (1 to 6 per keyword; more for keywords that are not found).
+      This uses about <b>${(count * 3).toLocaleString()} ${esc(c.data.provider)} searches</b> (1 to 6 per keyword; more for keywords that are not found).
       ${extras.length ? `<br>${extras.map(esc).join(' ')}` : ''}`,
-    usage: true, confirm: 'Run checks'});
+    usage: c.data.provider, confirm: 'Run checks'});
   if (!ok || cur !== c) return;
 
   const btn = $('runBtn');
@@ -790,12 +790,12 @@ dlg.addEventListener('click', e => {
   if (e.target === dlg || e.target.closest('[data-close]')) dlg.close();   // the X, or anywhere outside the window
 });
 
-// A small yes/no window. With usage, it also shows how many SerpApi searches are left.
-function confirmAction({title, body, confirm, usage = false}) {
+// A small yes/no window. With usage (the provider's name), it also shows how many of its searches are left.
+function confirmAction({title, body, confirm, usage = ''}) {
   return new Promise(resolve => {
     const mine = ++dlgUse;
     dlg.innerHTML = `<div class="dlghead"><h2 style="margin:0;font-size:20px">${esc(title)}</h2></div>
-      <div class="ev"><p style="margin:6px 0 0">${body}</p>${usage ? '<p class="note" id="usageLine">Checking your SerpApi balance...</p>' : ''}
+      <div class="ev"><p style="margin:6px 0 0">${body}</p>${usage ? `<p class="note" id="usageLine">Checking your ${esc(usage)} balance...</p>` : ''}
       <div style="display:flex;gap:10px;justify-content:flex-end;margin:18px 0 14px">
         <button class="btn" id="dlgNo">Cancel</button><button class="btn red" id="dlgYes">${esc(confirm)}</button></div></div>`;
     let answer = false;
@@ -805,8 +805,8 @@ function confirmAction({title, body, confirm, usage = false}) {
     if (!dlg.open) dlg.showModal();
     const showUsage = text => { if (mine === dlgUse) setText('usageLine', text); };
     if (usage) api('/api/usage')
-      .then(u => showUsage(u.searchesLeft == null ? 'SerpApi balance unavailable right now.' : `SerpApi searches left: ${u.searchesLeft.toLocaleString()}`))
-      .catch(() => showUsage('SerpApi balance unavailable right now.'));
+      .then(u => showUsage(u.searchesLeft == null ? `${usage} balance unavailable right now.` : `${usage} searches left: ${u.searchesLeft.toLocaleString()}`))
+      .catch(() => showUsage(`${usage} balance unavailable right now.`));
   });
 }
 

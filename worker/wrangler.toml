@@ -21,6 +21,7 @@ crons = ["* * * * *"]
 [vars]
 RECHECK_DELAY_MINUTES = "180"
 APP_VERSION = "dev"   # the deploy step replaces this with the commit it ships
+SEARCH_PROVIDER = "serper"   # "serper" or "serpapi": which service runs the ranking searches
 
 # Keeps server logs so errors can be traced after the fact.
 [observability]
@@ -28,5 +29,6 @@ enabled = true
 
 # Secrets (set with `wrangler secret put`, never committed):
 #   SERPAPI_KEY     SerpApi account key
+#   SERPER_API_KEY  Serper.dev account key, used when SEARCH_PROVIDER is "serper"
 #   TEAM_PASSWORD   password for the team sign-in
 #   SESSION_SECRET  random string used to sign sign-in cookies
