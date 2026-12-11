@@ -37,9 +37,8 @@ export function splitGeo(geo, defaultState = null) {
   if (NATIONWIDE.test(g)) return {kind: 'country'};
   if (ALIASES[g.toLowerCase()]) return {kind: 'fixed', canonical: ALIASES[g.toLowerCase()]};
   if (STATE_NAMES.has(g.toLowerCase())) return {kind: 'state', state: STATE_NAMES.get(g.toLowerCase())};
-  // A bare state or province code ("MD", "BC") means the whole state, the same as its name, unless the keyword
-  // says otherwise (resolveGeo checks: "LA" can be Los Angeles).
-  if (/^[A-Za-z]{2}$/.test(g) && REGIONS[g.toUpperCase()]) return {kind: 'state', state: REGIONS[g.toUpperCase()], code: true};
+  // A bare code ("MD", "LA") may be the state or a city's initials (Los Angeles), so the team confirms it.
+  if (/^[A-Za-z]{2}$/.test(g) && REGIONS[g.toUpperCase()]) return {kind: 'code', state: REGIONS[g.toUpperCase()]};
   const m = g.match(/^(.+?),\s*([A-Za-z]{2}|[A-Za-z ]+)$/);
   if (m) {
     const st = REGIONS[m[2].toUpperCase()] || STATE_NAMES.get(m[2].toLowerCase()) || null;
@@ -58,24 +57,14 @@ export function mainState(geos) {
   return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 }
 
-// "City, ST" named in a keyword, such as "injury lawyer Los Angeles, CA".
-const KEYWORD_CITY = /\b([A-Z][a-zA-Z.]+(?: [A-Z][a-zA-Z.]+)*),\s*([A-Z]{2})\b/;
-
 // lookup(query) returns SerpApi /locations.json entries. Injected so tests run offline.
 export async function resolveGeo(geo, {lookup, defaultState = null, keyword = ''}) {
   const p = splitGeo(geo, defaultState);
-  if (p.code) {
-    // A keyword naming a city in another state wins over a bare code; if that city cannot be found, the team chooses.
-    const named = keyword.match(KEYWORD_CITY);
-    const region = named && REGIONS[named[2]];
-    if (region && region !== p.state) {
-      const r = await resolveGeo(`${named[1]}, ${named[2]}`, {lookup});
-      return r.status === 'ok' ? {...r, note: `GEO "${geo}" read as ${named[1]}, ${named[2]} from the keyword`} : r;
-    }
-  }
   if (p.kind === 'country') return {status: 'ok', canonical: null, note: 'Nationwide, no city targeting'};
   if (p.kind === 'fixed') return {status: 'ok', canonical: p.canonical};
   if (p.kind === 'state') return {status: 'ok', canonical: `${p.state},${countryOf(p.state)}`};
+  if (p.kind === 'code') return {status: 'needs_review', reason: `GEO "${geo}" may be ${p.state} or a city; please confirm`,
+    candidates: [`${p.state},${countryOf(p.state)}`]};
   if (p.kind !== 'city') return {status: 'needs_review', reason: `GEO "${geo}" is not a recognizable place`, candidates: []};
 
   const tryCity = async (city, why) => {
@@ -94,7 +83,7 @@ export async function resolveGeo(geo, {lookup, defaultState = null, keyword = ''
   let r = await tryCity(p.city, p.assumedState ? `GEO had no state; used ${p.state}` : '');
   if (r.status) return r;
   // The keyword often spells the city correctly when the GEO has a typo ("Deluth" vs "Duluth").
-  const kwCity = keyword.match(KEYWORD_CITY)?.[1];
+  const kwCity = keyword.match(/\b([A-Z][a-zA-Z.]+(?: [A-Z][a-zA-Z.]+)*),\s*[A-Z]{2}\b/)?.[1];
   if (kwCity && norm(kwCity) !== norm(p.city)) {
     const k = await tryCity(kwCity, `GEO "${geo}" corrected to "${kwCity}" from the keyword`);
     if (k.status) return k;
