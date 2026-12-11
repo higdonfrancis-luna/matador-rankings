@@ -182,9 +182,17 @@ async function setGeo(env, id, body) {
   if (!row) return fail("That location is not in this client's sheet", 404);
 
   // Only places Google knows can be searched from; a mistyped one would make every check fail.
+  const same = l => l.canonical_name.toLowerCase() === canonical.toLowerCase();
   const known = await findLocations(canonical);
   if (known === null) return fail('Could not reach the location list just now. Please try again.', 503);
-  const match = known.find(l => l.canonical_name.toLowerCase() === canonical.toLowerCase());
+  // The full name only reaches the first 10 places that contain it, so a state can be crowded out by its own
+  // towns ("Maryland,United States"); its name alone ("Maryland") is the search Find used, which lists it.
+  let match = known.find(same);
+  if (!match && canonical.includes(',')) {
+    const byName = await findLocations(canonical.split(',')[0]);
+    if (byName === null) return fail('Could not reach the location list just now. Please try again.', 503);
+    match = byName.find(same);
+  }
   if (!match) return fail(`Google has no location called "${canonical}". Use Find and choose one from the list.`);
 
   // Keywords waiting on this location in the client's newest reporting month can be checked now: for each keyword

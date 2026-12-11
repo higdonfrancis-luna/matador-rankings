@@ -183,5 +183,6 @@ test('a Canadian location is searched on Google Canada; everything else stays on
   await checkKeyword({...base, fetchPage: recording(serp({clientAt: 3}))});
   await checkKeyword({...base, location: null, fetchPage: recording(serp({clientAt: 3}))});
   await checkKeyword({...base, location: 'Burnaby,British Columbia,Canada', fetchPage: recording(serp({clientAt: 3}))});
-  assert.deepEqual(seen.map(p => [p.google_domain, p.gl]), [['google.com', 'us'], ['google.com', 'us'], ['google.ca', 'ca']]);
+  await checkKeyword({...base, location: 'Canada', fetchPage: recording(serp({clientAt: 3}))});
+  assert.deepEqual(seen.map(p => [p.google_domain, p.gl]), [['google.com', 'us'], ['google.com', 'us'], ['google.ca', 'ca'], ['google.ca', 'ca']]);
 });
