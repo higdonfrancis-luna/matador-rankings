@@ -70,7 +70,7 @@ export async function checkKeyword({keyword, location, domain, firmName = '', fe
   });
 
   // A Canadian location is searched on Google Canada, as someone there would see it; everything else on google.com.
-  const canada = /,Canada$/.test(location || '');
+  const canada = /(^|,)Canada$/.test(location || '');   // a place in Canada, or all of Canada
   let start = 0;
   const endOfResults = () => unresolved
     ? finish('incomplete', {reason: `${unresolved} unidentified result(s) before Google ran out of results`})
