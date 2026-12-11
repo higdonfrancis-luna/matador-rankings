@@ -37,6 +37,8 @@ export function splitGeo(geo, defaultState = null) {
   if (NATIONWIDE.test(g)) return {kind: 'country'};
   if (ALIASES[g.toLowerCase()]) return {kind: 'fixed', canonical: ALIASES[g.toLowerCase()]};
   if (STATE_NAMES.has(g.toLowerCase())) return {kind: 'state', state: STATE_NAMES.get(g.toLowerCase())};
+  // A bare state or province code ("MD", "BC") means the whole state, the same as its name.
+  if (/^[A-Za-z]{2}$/.test(g) && REGIONS[g.toUpperCase()]) return {kind: 'state', state: REGIONS[g.toUpperCase()]};
   const m = g.match(/^(.+?),\s*([A-Za-z]{2}|[A-Za-z ]+)$/);
   if (m) {
     const st = REGIONS[m[2].toUpperCase()] || STATE_NAMES.get(m[2].toLowerCase()) || null;

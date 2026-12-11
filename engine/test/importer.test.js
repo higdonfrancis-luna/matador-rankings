@@ -89,6 +89,8 @@ test('GEO resolution: state picks the right city, typos fixed from keyword, unkn
   assert.deepEqual(fargo.candidates, ['Fargo,North Dakota,United States']);
   assert.equal((await resolveGeo('NYC', {lookup: fakeLookup})).canonical, 'New York,New York,United States');
   assert.equal((await resolveGeo('Minnesota', {lookup: fakeLookup})).canonical, 'Minnesota,United States');
+  assert.equal((await resolveGeo('MD', {lookup: fakeLookup})).canonical, 'Maryland,United States', 'a bare state code is the whole state');
+  assert.equal((await resolveGeo('bc', {lookup: fakeLookup})).canonical, 'British Columbia,Canada');
   assert.equal((await resolveGeo('Nation wide', {lookup: fakeLookup})).canonical, null);
 });
 
