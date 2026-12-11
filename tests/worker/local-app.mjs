@@ -22,6 +22,7 @@ export const places = [zip,
   { name: 'Biltmore Forest', country_code: 'US', target_type: 'City', canonical_name: 'Biltmore Forest,North Carolina,United States', reach: 12000 },
   { name: 'Springfield', country_code: 'US', target_type: 'City', canonical_name: 'Springfield,Illinois,United States', reach: 1400000 },
   { name: 'Shelbyville', country_code: 'US', target_type: 'City', canonical_name: 'Shelbyville,Illinois,United States', reach: 20000 },
+  { name: 'Los Angeles', country_code: 'US', target_type: 'City', canonical_name: 'Los Angeles,California,United States', reach: 3900000 },
 ];
 
 function provider(request, search) {

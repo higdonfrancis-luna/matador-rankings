@@ -71,6 +71,7 @@ const fakeLookup = async q => ({
   'saint paul': [{name: 'Saint Paul', canonical_name: 'Saint Paul,Minnesota,United States', country_code: 'US'}],
   fargo: [{name: 'Fargo', canonical_name: 'Fargo,North Dakota,United States', country_code: 'US'}],
   duluth: [{name: 'Duluth', canonical_name: 'Duluth,Minnesota,United States', country_code: 'US'}],
+  'los angeles': [{name: 'Los Angeles', canonical_name: 'Los Angeles,California,United States', country_code: 'US'}],
   burnaby: [{name: 'Burnaby', canonical_name: 'Burnaby,British Columbia,Canada', country_code: 'CA'}],
   coquitlam: [{name: 'Coquitlam', canonical_name: 'Coquitlam,British Columbia,Canada', country_code: 'CA'}],
   london: [{name: 'London', canonical_name: 'London,Ontario,Canada', country_code: 'CA', reach: 5},
@@ -91,6 +92,13 @@ test('GEO resolution: state picks the right city, typos fixed from keyword, unkn
   assert.equal((await resolveGeo('Minnesota', {lookup: fakeLookup})).canonical, 'Minnesota,United States');
   assert.equal((await resolveGeo('MD', {lookup: fakeLookup})).canonical, 'Maryland,United States', 'a bare state code is the whole state');
   assert.equal((await resolveGeo('bc', {lookup: fakeLookup})).canonical, 'British Columbia,Canada');
+  assert.equal((await resolveGeo('MD', {lookup: fakeLookup, keyword: 'car accident lawyer Bethesda, MD'})).canonical, 'Maryland,United States',
+    'a keyword in the same state keeps the whole state');
+  assert.equal((await resolveGeo('LA', {lookup: fakeLookup, keyword: 'injury lawyer New Orleans'})).canonical, 'Louisiana,United States');
+  const la = await resolveGeo('LA', {lookup: fakeLookup, keyword: 'injury lawyer Los Angeles, CA'});
+  assert.equal(la.canonical, 'Los Angeles,California,United States', 'LA can be Los Angeles: the keyword says so');
+  const unknown = await resolveGeo('LA', {lookup: fakeLookup, keyword: 'injury lawyer Nowhereville, CA'});
+  assert.equal(unknown.status, 'needs_review', 'a conflict that cannot be settled goes to the team, never to Louisiana');
   assert.equal((await resolveGeo('Nation wide', {lookup: fakeLookup})).canonical, null);
 });
 
