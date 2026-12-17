@@ -27,6 +27,8 @@ const pretty = canonical => canonical ? canonical.replaceAll(',', ', ') : 'the w
 const MONTH = /^\d{4}-\d{2}$/;
 const thisMonth = () => new Date().toLocaleString('en-CA', {timeZone: 'America/Chicago'}).slice(0, 7);
 const monthName = k => new Date(k + '-15T12:00:00Z').toLocaleString('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const shortMonth = k => new Date(k + '-15T12:00:00Z').toLocaleString('en-US', {month: 'short', timeZone: 'UTC'}) + ' ' + k.slice(2, 4);
+const monthBefore = k => new Date(Date.UTC(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 2, 15)).toISOString().slice(0, 7);
 const localTime = s => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z')
   .toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 const PENDING = ['queued', 'running', 'recheck'];
@@ -309,7 +311,7 @@ async function openClient(id) {
   if (mine !== view) return;
   signout.hidden = false;
   // month: the month on screen. started/applied/inflight keep refreshes in order.
-  cur = {id, month: data.month || thisMonth(), data, filter: 'all', rowKeys: null, rowHtml: new Map(), locKey: null,
+  cur = {id, month: data.month || thisMonth(), data, filter: 'all', sort: null, rowKeys: null, rowHtml: new Map(), locKey: null,
     editing: new Set(), started: 0, applied: 0, inflight: 0};
   renderShell(data);
   paint();
@@ -384,7 +386,7 @@ function renderShell(data) {
   app.innerHTML = `<button class="back" id="backBtn">&larr; All clients</button>
   <div class="headrow"><div><h1>${esc(client.name)}</h1>
     <p class="sub">${esc(client.domain)} · ${keywords.length.toLocaleString()} keywords · ${plural(geoNames.length, 'location')}</p></div>
-    <a class="btn" id="exportBtn" hidden></a></div>
+    <div class="exports"><a class="btn" id="exportBtn" hidden></a><a class="btn" id="excelBtn" hidden></a></div></div>
 
   <section class="card panel" id="locPanel"></section>
 
@@ -411,7 +413,10 @@ function renderShell(data) {
 
   <div class="seg" id="filters">${[['all', 'All'], ['down', 'Drops'], ['up', 'Gains'], ['attention', 'Needs attention']]
     .map(([k, l]) => `<button data-f="${k}" class="${k === 'all' ? 'on' : ''}">${l}</button>`).join('')}</div>
-  <div class="tablewrap card"><table><thead><tr><th>Location</th><th>Keyword</th><th>Last</th><th>This check</th><th>Change</th><th>Map pack</th></tr></thead>
+  <div class="tablewrap card"><table><thead id="head"><tr><th>Geo</th><th>Keyword</th>
+    <th><button type="button" class="sort" data-sort="now" id="nowHead">This check</button></th>
+    <th><button type="button" class="sort" data-sort="last" id="lastHead">Last month</button></th>
+    <th><button type="button" class="sort" data-sort="change">Change</button></th><th>Map Pack</th></tr></thead>
     <tbody id="rows"></tbody></table></div>`;
 
   $('backBtn').onclick = () => go('#/');
@@ -429,6 +434,18 @@ function renderShell(data) {
     if (!b || !cur) return;
     cur.filter = b.dataset.f;
     $('filters').querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b));
+    paintRows(true);
+  });
+
+  // Ranks sort best first and Change biggest gain first; a second click turns the order around.
+  $('head').addEventListener('click', e => {
+    const b = e.target.closest('[data-sort]');
+    if (!b || !cur) return;
+    const col = b.dataset.sort;
+    const flip = d => d === 'ascending' ? 'descending' : 'ascending';
+    cur.sort = {col, dir: cur.sort?.col === col ? flip(cur.sort.dir) : col === 'change' ? 'descending' : 'ascending'};
+    $('head').querySelectorAll('[data-sort]').forEach(x => x === b
+      ? x.parentElement.setAttribute('aria-sort', cur.sort.dir) : x.parentElement.removeAttribute('aria-sort'));
     paintRows(true);
   });
 
@@ -478,6 +495,14 @@ function paint() {
     ex.href = `/api/clients/${c.id}/export?month=${c.month}`;
     ex.textContent = `Export ${monthName(c.month)} CSV`;
   }
+  const xl = $('excelBtn');
+  xl.hidden = !s.confirmed;
+  if (s.confirmed) {
+    xl.href = `/api/clients/${c.id}/excel?month=${c.month}`;
+    xl.textContent = `Export ${monthName(c.month)} Excel`;
+  }
+  setText('nowHead', `This check (${shortMonth(c.month)})`);
+  setText('lastHead', `Last month (${shortMonth(monthBefore(c.month))})`);
 
   paintLocations();
   paintProgress(s);
@@ -740,7 +765,7 @@ function matchesFilter(k, filter) {
 function paintRows(rebuild) {
   const c = cur;
   const body = $('rows');
-  const list = c.data.keywords.filter(k => matchesFilter(k, c.filter));
+  const list = sortRows(c.data.keywords.filter(k => matchesFilter(k, c.filter)), c.sort);
   const keys = list.map(k => k.id).join(',');
   if (rebuild || keys !== c.rowKeys) {
     c.rowKeys = keys;
@@ -758,6 +783,18 @@ function paintRows(rebuild) {
     tr.outerHTML = html;
     if (focused) find().focus();
   }
+}
+
+// What each sortable column sorts by. A row with nothing to sort by stays at the bottom either way.
+const SORT_KEY = {
+  now: k => k.status === 'confirmed' ? k.rank : null,
+  last: k => k.last,
+  change: k => k.status === 'confirmed' && k.last != null ? k.last - k.rank : null,
+};
+function sortRows(list, sort) {
+  if (!sort) return list;
+  const key = SORT_KEY[sort.col], sign = sort.dir === 'ascending' ? 1 : -1;
+  return list.map(k => [key(k), k]).sort(([a], [b]) => a == null ? (b == null ? 0 : 1) : b == null ? -1 : sign * (a - b)).map(([, k]) => k);
 }
 
 const rankText = n => n == null ? '-' : n >= 50 ? 'Not in top 50' : `#${n}`;
@@ -779,10 +816,12 @@ function rowHtml(k) {
     change = d > 0 ? `<span class="badge b-up">Up ${d}</span>` : d < 0 ? `<span class="badge b-down">Down ${-d}</span>` : '<span class="badge b-flat">No change</span>';
   } else if (k.status === 'confirmed') change = '<span class="badge b-flat">First check</span>';
   const map = k.map_rank ? `#${k.map_rank}` : '<span class="muted">-</span>';
+  // A last rank from before last month says which month it is from.
+  const from = k.last != null && k.last_month && k.last_month !== monthBefore(cur.month) ? ` <span class="from">${esc(shortMonth(k.last_month))}</span>` : '';
   const open = k.job_id ? ` class="row" data-job="${k.job_id}" tabindex="0" title="Show the proof for this keyword"` : '';
   return `<tr data-k="${k.id}"${open}>
-    <td class="muted">${esc(k.geo)}</td><td>${esc(k.keyword)}</td><td class="num">${rankCell(k.last)}</td>
-    ${now}<td>${change}</td><td>${map}</td></tr>`;
+    <td class="muted">${esc(k.geo)}</td><td>${esc(k.keyword)}</td>${now}<td class="num">${rankCell(k.last)}${from}</td>
+    <td>${change}</td><td>${map}</td></tr>`;
 }
 
 // ---------- Pop-up windows ----------
