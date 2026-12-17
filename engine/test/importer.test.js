@@ -89,6 +89,11 @@ test('GEO resolution: state picks the right city, typos fixed from keyword, unkn
   assert.deepEqual(fargo.candidates, ['Fargo,North Dakota,United States']);
   assert.equal((await resolveGeo('NYC', {lookup: fakeLookup})).canonical, 'New York,New York,United States');
   assert.equal((await resolveGeo('Minnesota', {lookup: fakeLookup})).canonical, 'Minnesota,United States');
+  for (const [code, state] of [['MD', 'Maryland,United States'], ['LA', 'Louisiana,United States'], ['bc', 'British Columbia,Canada']]) {
+    const r = await resolveGeo(code, {lookup: fakeLookup, defaultState: 'Illinois', keyword: 'injury lawyer'});
+    assert.equal(r.status, 'needs_review', `"${code}" is never saved on a guess`);
+    assert.deepEqual(r.candidates, [state], 'the state is offered as a ready-made choice');
+  }
   assert.equal((await resolveGeo('Nation wide', {lookup: fakeLookup})).canonical, null);
 });
 

@@ -37,6 +37,8 @@ export function splitGeo(geo, defaultState = null) {
   if (NATIONWIDE.test(g)) return {kind: 'country'};
   if (ALIASES[g.toLowerCase()]) return {kind: 'fixed', canonical: ALIASES[g.toLowerCase()]};
   if (STATE_NAMES.has(g.toLowerCase())) return {kind: 'state', state: STATE_NAMES.get(g.toLowerCase())};
+  // A bare code ("MD", "LA") may be the state or a city's initials (Los Angeles), so the team confirms it.
+  if (/^[A-Za-z]{2}$/.test(g) && REGIONS[g.toUpperCase()]) return {kind: 'code', state: REGIONS[g.toUpperCase()]};
   const m = g.match(/^(.+?),\s*([A-Za-z]{2}|[A-Za-z ]+)$/);
   if (m) {
     const st = REGIONS[m[2].toUpperCase()] || STATE_NAMES.get(m[2].toLowerCase()) || null;
@@ -61,6 +63,8 @@ export async function resolveGeo(geo, {lookup, defaultState = null, keyword = ''
   if (p.kind === 'country') return {status: 'ok', canonical: null, note: 'Nationwide, no city targeting'};
   if (p.kind === 'fixed') return {status: 'ok', canonical: p.canonical};
   if (p.kind === 'state') return {status: 'ok', canonical: `${p.state},${countryOf(p.state)}`};
+  if (p.kind === 'code') return {status: 'needs_review', reason: `GEO "${geo}" may be ${p.state} or a city; please confirm`,
+    candidates: [`${p.state},${countryOf(p.state)}`]};
   if (p.kind !== 'city') return {status: 'needs_review', reason: `GEO "${geo}" is not a recognizable place`, candidates: []};
 
   const tryCity = async (city, why) => {
