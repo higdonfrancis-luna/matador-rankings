@@ -1,6 +1,8 @@
 // Matador Rankings worker: team sign-in, client sheets, ranking runs, export.
 
 import {importSheet, exportSheet} from '../../engine/src/importer.js';
+import {parseCSV} from '../../engine/src/csv.js';
+import {writeXlsx} from '../../engine/src/xlsx.js';
 import {resolveGeo, mainState, COUNTRY_CODES} from '../../engine/src/locations.js';
 import {SERPAPI} from '../../engine/src/serpapi.js';
 import {SERPER} from '../../engine/src/serper.js';
@@ -38,15 +40,16 @@ const lookupFor = () => {
 
 const cleanDomain = d => String(d || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].toLowerCase();
 
-// Last confirmed rank before a month: our own confirmed result or the sheet's, whichever is more recent.
-function lastBefore(history, month, ours) {
+// Last confirmed rank before a month, and the month it is from: our own confirmed result or the sheet's,
+// whichever is more recent.
+function lastConfirmed(history, month, ours) {
   for (const k of Object.keys(history).filter(k => k < month).sort().reverse()) {
     if (ours && ours.month >= k) break;
     const c = history[k];
-    if (c.kind === 'rank') return c.rank;
-    if (c.kind === 'new') return null;
+    if (c.kind === 'rank') return {rank: c.rank, month: k};
+    if (c.kind === 'new') return {rank: null, month: null};
   }
-  return ours ? ours.rank : null;
+  return ours ? {rank: ours.rank, month: ours.month} : {rank: null, month: null};
 }
 
 // Each keyword's most recent rank that we confirmed ourselves in a month before the given one.
@@ -145,7 +148,12 @@ async function getClient(env, id, wanted) {
       ORDER BY j2.status = 'stopped', j2.id DESC LIMIT 1)
     WHERE k.client_id = ? ORDER BY k.sheet_row`).bind(month ?? '', id).all()).results
     .map(({history, ...k}) => ({...k, history: JSON.parse(history)}))
-    .map(k => ({...k, last: k.job_id ? k.previous : lastBefore(k.history, month ?? NO_MONTH, ours.get(k.id))}));
+    .map(k => {
+      const found = lastConfirmed(k.history, month ?? NO_MONTH, ours.get(k.id));
+      // A job keeps the rank it was compared with; its month is shown only while it is still the same rank.
+      const last = k.job_id ? k.previous : found.rank;
+      return {...k, last, last_month: last != null && last === found.rank ? found.month : null};
+    });
   // Work still open in other months, so it is never out of sight.
   const elsewhere = (await db.prepare(`SELECT r.month, SUM(j.status IN ('queued', 'running')) AS checking, SUM(j.status = 'recheck') AS rechecks
     FROM jobs j JOIN runs r ON r.id = j.run_id WHERE r.client_id = ? AND r.month != ? AND j.status IN ${PENDING}
@@ -246,7 +254,7 @@ async function startRun(env, id, body) {
     : 'These keywords are already waiting for their location to be confirmed');
   const minutes = Number(env.RECHECK_DELAY_MINUTES) > 0 ? Number(env.RECHECK_DELAY_MINUTES) : 180;
   const ours = await confirmedBefore(db, id, month);
-  const jobs = ready.map(k => ({k: k.id, p: lastBefore(JSON.parse(k.history), month, ours.get(k.id))}));
+  const jobs = ready.map(k => ({k: k.id, p: lastConfirmed(JSON.parse(k.history), month, ours.get(k.id)).rank}));
   // One transaction: the run and all of its jobs, or nothing. Inside it, the newest run is this one, and each
   // job takes its location from the location list as it stands at that moment, so a location confirmed
   // while this request was being prepared is never missed.
@@ -352,10 +360,11 @@ async function getJob(env, id) {
   return json({job, checks});
 }
 
-async function exportCsv(env, id, month) {
-  if (!MONTH.test(String(month))) return fail('Month must look like 2026-12');
+// The team's rank sheet with every confirmed month up to the one asked for filled in: {name, csv}, or {error}.
+async function filledSheet(env, id, month) {
+  if (!MONTH.test(String(month))) return {error: fail('Month must look like 2026-12')};
   const client = await env.DB.prepare(`SELECT name, sheet_csv FROM clients WHERE id = ?`).bind(id).first();
-  if (!client) return fail('Client not found', 404);
+  if (!client) return {error: fail('Client not found', 404)};
   // Every month up to the one asked for gets its confirmed ranks, so last month's results are still there
   // in this month's file. Within a month, a keyword's latest confirmed rank wins, whichever run produced it.
   const rows = (await env.DB.prepare(`SELECT r.month, k.sheet_row, j.rank FROM jobs j JOIN runs r ON r.id = j.run_id
@@ -366,11 +375,50 @@ async function exportCsv(env, id, month) {
     if (!byMonth.has(r.month)) byMonth.set(r.month, new Map());
     byMonth.get(r.month).set(r.sheet_row, r.rank);
   }
-  if (!byMonth.has(month)) return fail('Nothing confirmed for that month yet', 404);
+  if (!byMonth.has(month)) return {error: fail('Nothing confirmed for that month yet', 404)};
   let csv = client.sheet_csv;
   for (const [m, values] of byMonth) csv = exportSheet(importSheet(csv), m, values);
-  const file = `${client.name.replace(/[^A-Za-z0-9 _.-]/g, '').trim()} ${month}.csv`;
-  return new Response(csv, {headers: {'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file}"`}});
+  return {name: client.name, csv};
+}
+
+const download = (name, month, type, kind) => ({'Content-Type': type,
+  'Content-Disposition': `attachment; filename="${name.replace(/[^A-Za-z0-9 _.-]/g, '').trim()} ${month}.${kind}"`});
+
+async function exportCsv(env, id, month) {
+  const sheet = await filledSheet(env, id, month);
+  if (sheet.error) return sheet.error;
+  return new Response(sheet.csv, {headers: download(sheet.name, month, 'text/csv; charset=utf-8', 'csv')});
+}
+
+// "2026-11" -> "Nov 26", and the month before a month.
+const shortMonth = k => new Date(k + '-15T12:00:00Z').toLocaleString('en-US', {month: 'short', timeZone: 'UTC'}) + ' ' + k.slice(2, 4);
+const monthBefore = k => new Date(Date.UTC(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 2, 15)).toISOString().slice(0, 7);
+
+const NOT_CHECKED = {queued: 'Waiting', running: 'Checking', recheck: 'Recheck', unresolved: 'Results unstable',
+  needs_location: 'Choose location', stopped: 'Stopped'};
+const rankValue = n => n >= 50 ? 'Not in top 50' : n;
+// Rank sheet cells that are plain numbers go in as numbers so they sort; a ZIP code like 02134 stays as text.
+const NUMBER_TEXT = /^(0|-?[1-9]\d*)(\.\d+)?$/;
+
+// One workbook, two tabs: the results as on screen, and the team's rank sheet as the CSV export gives it.
+async function exportXlsx(env, id, month) {
+  const sheet = await filledSheet(env, id, month);
+  if (sheet.error) return sheet.error;
+  const {keywords} = await (await getClient(env, id, month)).json();
+  const before = monthBefore(month);
+  const results = keywords.map(k => {
+    const confirmed = k.status === 'confirmed';
+    let last = k.last == null ? '' : rankValue(k.last);
+    if (last !== '' && k.last_month && k.last_month !== before) last = `${last} (${shortMonth(k.last_month)})`;
+    return [k.geo, k.keyword, confirmed ? rankValue(k.rank) : NOT_CHECKED[k.status] || 'Not checked', last,
+      confirmed ? (k.last == null ? 'First check' : k.last - k.rank) : '', k.map_rank || ''];
+  });
+  const bytes = writeXlsx([
+    {name: 'Results', signed: [4], rows: [['Geo', 'Keyword', `This check (${shortMonth(month)})`, `Last month (${shortMonth(before)})`,
+      'Change', 'Map Pack'], ...results]},
+    {name: 'Rank sheet', rows: parseCSV(sheet.csv).map(r => r.map(v => NUMBER_TEXT.test(v) ? Number(v) : v))},
+  ]);
+  return new Response(bytes, {headers: download(sheet.name, month, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx')});
 }
 
 async function api(request, env, ctx) {
@@ -398,6 +446,7 @@ async function api(request, env, ctx) {
   if ((m = path.match(/^\/api\/clients\/(\d+)\/schedule$/)) && method === 'PUT') return setSchedule(env, Number(m[1]), body);
   if (path === '/api/usage' && method === 'GET') return usage(env);
   if ((m = path.match(/^\/api\/clients\/(\d+)\/export$/)) && method === 'GET') return exportCsv(env, Number(m[1]), url.searchParams.get('month'));
+  if ((m = path.match(/^\/api\/clients\/(\d+)\/excel$/)) && method === 'GET') return exportXlsx(env, Number(m[1]), url.searchParams.get('month'));
   if ((m = path.match(/^\/api\/jobs\/(\d+)$/)) && method === 'GET') return getJob(env, Number(m[1]));
   return fail('Not found', 404);
 }
