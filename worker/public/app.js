@@ -386,7 +386,10 @@ function renderShell(data) {
   app.innerHTML = `<button class="back" id="backBtn">&larr; All clients</button>
   <div class="headrow"><div><h1>${esc(client.name)}</h1>
     <p class="sub">${esc(client.domain)} · ${keywords.length.toLocaleString()} keywords · ${plural(geoNames.length, 'location')}</p></div>
-    <div class="exports"><a class="btn" id="exportBtn" hidden></a><a class="btn" id="excelBtn" hidden></a></div></div>
+    <div class="exports"><button class="btn" id="sheetBtn">Upload new sheet</button>
+      <input type="file" id="sheetFile" accept=".csv,text/csv" aria-label="New rank sheet (CSV file)" hidden>
+      <a class="btn" id="exportBtn" hidden></a><a class="btn" id="excelBtn" hidden></a></div></div>
+  <p class="msg" id="sheetMsg" role="status" style="margin:0 0 14px"></p>
 
   <section class="card panel" id="locPanel"></section>
 
@@ -421,6 +424,8 @@ function renderShell(data) {
 
   $('backBtn').onclick = () => go('#/');
   setupSchedule(client);
+  $('sheetBtn').onclick = () => $('sheetFile').click();
+  $('sheetFile').addEventListener('change', e => { if (e.target.files[0]) uploadSheet(e.target.files[0]); });
   $('runBtn').onclick = runChecks;
   $('stopBtn').onclick = stopChecks;
   $('month').addEventListener('change', e => { if (MONTH.test(e.target.value)) viewMonth(e.target.value); });
@@ -437,14 +442,16 @@ function renderShell(data) {
     paintRows(true);
   });
 
-  // Ranks sort best first and Change biggest gain first; a second click turns the order around.
+  // Ranks sort best first and Change biggest gain first; a second click turns the order around,
+  // and a third goes back to the sheet's own order.
   $('head').addEventListener('click', e => {
     const b = e.target.closest('[data-sort]');
     if (!b || !cur) return;
     const col = b.dataset.sort;
     const flip = d => d === 'ascending' ? 'descending' : 'ascending';
-    cur.sort = {col, dir: cur.sort?.col === col ? flip(cur.sort.dir) : col === 'change' ? 'descending' : 'ascending'};
-    $('head').querySelectorAll('[data-sort]').forEach(x => x === b
+    const first = col === 'change' ? 'descending' : 'ascending';
+    cur.sort = cur.sort?.col !== col ? {col, dir: first} : cur.sort.dir === first ? {col, dir: flip(first)} : null;
+    $('head').querySelectorAll('[data-sort]').forEach(x => x === b && cur.sort
       ? x.parentElement.setAttribute('aria-sort', cur.sort.dir) : x.parentElement.removeAttribute('aria-sort'));
     paintRows(true);
   });
@@ -552,6 +559,43 @@ function paintProgress(s) {
   $('progressBox').innerHTML = `${s.total ? `<div class="progress" aria-hidden="true"><i style="width:${pct}%"></i></div>` : ''}
     <p class="note" id="progressLine" style="margin-top:12px">${line}</p>
     ${other.length ? `<p class="note" id="elsewhere">Also in progress: ${other.join('; ')}.</p>` : ''}`;
+}
+
+// ---------- A new sheet for this client ----------
+// Shows what the sheet would change first; nothing is saved until the team says so.
+async function uploadSheet(file) {
+  const c = cur, btn = $('sheetBtn');
+  btn.disabled = true;
+  setText('sheetMsg', 'Reading the sheet...');
+  try {
+    const csv = await file.text();
+    const p = await api(`/api/clients/${c.id}/sheet/preview`, {method: 'POST', body: JSON.stringify({csv})});
+    if (cur !== c) return;
+    setText('sheetMsg', '');
+    const names = list => list.slice(0, 5).map(k => `${esc(k.keyword)} (${esc(k.geo)})`).join(', ') + (list.length > 5 ? ` and ${plural(list.length - 5, 'other')}` : '');
+    const lines = [`<b>${p.matched.toLocaleString()} matched</b>, keeping their history`];
+    if (p.added.length) lines.push(`<b>${p.added.length.toLocaleString()} new</b>: ${names(p.added)}`);
+    if (p.returning.length) lines.push(`<b>${p.returning.length.toLocaleString()} returning</b> with their history: ${names(p.returning)}`);
+    if (p.removed.length) lines.push(`<b>${p.removed.length.toLocaleString()} removed</b> from the table, downloads and future checks (history is kept): ${names(p.removed)}`);
+    if (p.newLocations) lines.push(`<b>${plural(p.newLocations, 'new location')}</b>, matched to Google when you save`);
+    const ok = await confirmAction({title: 'Use this sheet?', confirm: 'Use this sheet',
+      body: `${esc(c.data.client.name)} · ${esc(file.name)}<br>${lines.join('<br>')}<br>The table and downloads will follow this sheet's order. Nothing is searched.`});
+    if (!ok || cur !== c) return;
+    setText('sheetMsg', 'Saving the sheet...');
+    await api(`/api/clients/${c.id}/sheet`, {method: 'PUT', body: JSON.stringify({csv, version: p.version})});
+    if (cur !== c) return;
+    const {month} = c;
+    await openClient(c.id);   // the keyword and location counts all over the page may have changed
+    if (cur?.id !== c.id) return;
+    await viewMonth(month);
+    setText('sheetMsg', "Saved. The table and downloads now follow this sheet's order.");
+  } catch (err) {
+    if (err instanceof SignedOut || cur?.id !== c.id) return;
+    setText('sheetMsg', err instanceof DOMException ? 'This file could not be opened. Choose it again.' : err.message);
+  } finally {
+    btn.disabled = false;
+    if (cur === c) $('sheetFile').value = '';   // so the same file can be chosen again
+  }
 }
 
 // ---------- Locations ----------
