@@ -62,6 +62,9 @@ test('the table reads Geo, Keyword, This check, Last month, Change, Map Pack, so
   assert.equal(await page.locator('#head th').nth(2).getAttribute('aria-sort'), 'ascending');
   await sortBy('This check');
   assert.deepEqual(await order(), ['delta', 'bravo', 'charlie', 'alpha', 'echo'], 'a keyword not checked stays at the bottom');
+  await sortBy('This check');
+  assert.deepEqual(await order(), ['alpha', 'bravo', 'charlie', 'delta', 'echo'], 'a third click goes back to the sheet order');
+  assert.equal(await page.locator('#head th').nth(2).getAttribute('aria-sort'), null);
   await sortBy('Change');
   assert.deepEqual(await order(), ['alpha', 'charlie', 'delta', 'bravo', 'echo'], 'biggest gain first');
   assert.equal(await page.locator('#head th').nth(2).getAttribute('aria-sort'), null);

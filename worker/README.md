@@ -2,7 +2,8 @@
 
 The working version of Matador Rankings: the team signs in, adds a client with
 its rank sheet, runs checks, reviews what moved with the proof behind it, and
-exports the sheet in its usual format.
+exports the sheet in its usual format. A client's sheet can be replaced at any
+time; the table and downloads follow the order of the newest one.
 
 - `src/index.js`: API and page serving
 - `src/processor.js`: every minute (Cron Trigger) settles due checks; drops
